@@ -1,0 +1,34 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python -c \":*)",
+      "Bash(python -m pytest tests/ -v --tb=short)",
+      "Bash(pip install:*)",
+      "Bash(python main.py)",
+      "Bash(python -m pytest tests/test_integration.py -v)",
+      "Bash(python -m pytest tests/ -v --tb=no)",
+      "Bash(python -m pytest tests/test_holidays.py::TestNSEHolidaysFormat::test_no_weekends_in_holidays -v)",
+      "Bash(python -c \"from datetime import date; [print\\(f''{d} = {date.fromisoformat\\(d\\).strftime\\(\"\"%A\"\"\\)}''\\) for d in [''2026-09-05'',''2026-06-07'',''2026-04-18'',''2026-08-15'',''2026-08-16'']]\")",
+      "Bash(python -c \"from datetime import date; print\\(date\\(2026,4,3\\).strftime\\(''%A''\\)\\); print\\(date\\(2026,4,18\\).strftime\\(''%A''\\)\\)\")",
+      "Bash(grep:*)",
+      "Bash(python3 -m py_compile /d/trading_bot/config.py)",
+      "Bash(tasklist)",
+      "Bash(taskkill:*)",
+      "Bash(wmic process:*)",
+      "Bash(python -m pytest tests/test_engine.py -v)",
+      "Bash(python -m pytest tests/ -v)",
+      "Bash(python -m pytest tests/ --co -q)",
+      "Bash(python -c \"from config import ENGINE_WEIGHT_TECHNICAL; print\\(ENGINE_WEIGHT_TECHNICAL\\)\")",
+      "Bash(python -c \"from agents.python_engine import PythonScoringEngine; print\\(''Engine imports OK''\\)\")",
+      "Bash(python -c \"from agents.python_engine import ScoringEngine; print\\(''OK''\\)\")",
+      "Bash(python -c \"import agents.python_engine; print\\(dir\\(agents.python_engine\\)\\)\")",
+      "Bash(python -c \"from agents.python_engine import TradingEngine; e = TradingEngine\\(\\); print\\(''Engine OK''\\)\")",
+      "Bash(find /d/trading_bot -name \"*.py\" -type f -exec grep -l \"asyncio\\\\|ThreadPoolExecutor\\\\|executor\" {})",
+      "Bash(python -m pytest tests/ --tb=short)",
+      "Bash(python -m pytest tests/test_holidays.py --tb=short)",
+      "Bash(python -m pytest tests/test_holidays.py --tb=long)",
+      "Bash(python:*)",
+      "Bash(findstr python:*)"
+    ]
+  }
+}
