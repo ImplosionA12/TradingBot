@@ -26,76 +26,76 @@ class TestTechnicalScoring:
     """Test _calculate_technical_score with various indicator combinations."""
 
     def test_none_tech_returns_5(self, engine):
-        score, reasons = engine._calculate_technical_score(None)
+        score, reasons, *_ = engine._calculate_technical_score(None)
         assert score == 5
         assert "No technical data" in reasons[0]
 
     def test_empty_tech_returns_5(self, engine):
-        score, reasons = engine._calculate_technical_score({})
+        score, reasons, *_ = engine._calculate_technical_score({})
         assert score == 5
 
     # --- RSI ---
     def test_rsi_oversold_below_30(self, engine):
-        score, reasons = engine._calculate_technical_score({"rsi": 25})
+        score, reasons, *_ = engine._calculate_technical_score({"rsi": 25})
         assert score == 8  # 5 + 3
         assert any("oversold" in r for r in reasons)
 
     def test_rsi_low_30_to_40(self, engine):
-        score, reasons = engine._calculate_technical_score({"rsi": 35})
+        score, reasons, *_ = engine._calculate_technical_score({"rsi": 35})
         assert score == 6  # 5 + 1
         assert any("low" in r.lower() for r in reasons)
 
     def test_rsi_overbought_above_70(self, engine):
-        score, reasons = engine._calculate_technical_score({"rsi": 75})
+        score, reasons, *_ = engine._calculate_technical_score({"rsi": 75})
         assert score == 2  # 5 - 3
         assert any("overbought" in r for r in reasons)
 
     def test_rsi_elevated_60_to_70(self, engine):
-        score, reasons = engine._calculate_technical_score({"rsi": 65})
+        score, reasons, *_ = engine._calculate_technical_score({"rsi": 65})
         assert score == 4  # 5 - 1
         assert any("elevated" in r.lower() for r in reasons)
 
     def test_rsi_neutral_no_change(self, engine):
-        score, _ = engine._calculate_technical_score({"rsi": 50})
+        score, *_ = engine._calculate_technical_score({"rsi": 50})
         assert score == 5
 
     def test_rsi_exactly_30(self, engine):
         """RSI=30 should be in the 30-40 range, +1."""
-        score, _ = engine._calculate_technical_score({"rsi": 30})
+        score, *_ = engine._calculate_technical_score({"rsi": 30})
         assert score == 6
 
     def test_rsi_exactly_70(self, engine):
         """RSI=70 should be in the 60-70 range, -1."""
-        score, _ = engine._calculate_technical_score({"rsi": 70})
+        score, *_ = engine._calculate_technical_score({"rsi": 70})
         assert score == 4
 
     def test_rsi_none_no_effect(self, engine):
-        score, _ = engine._calculate_technical_score({"rsi": None})
+        score, *_ = engine._calculate_technical_score({"rsi": None})
         assert score == 5
 
     # --- MACD ---
     def test_macd_bullish(self, engine):
-        score, reasons = engine._calculate_technical_score({"macd_histogram": 0.5})
+        score, reasons, *_ = engine._calculate_technical_score({"macd_histogram": 0.5})
         assert score == 7  # 5 + 2
         assert any("MACD bullish" in r for r in reasons)
 
     def test_macd_bearish(self, engine):
-        score, reasons = engine._calculate_technical_score({"macd_histogram": -0.3})
+        score, reasons, *_ = engine._calculate_technical_score({"macd_histogram": -0.3})
         assert score == 3  # 5 - 2
         assert any("MACD bearish" in r for r in reasons)
 
     def test_macd_zero_is_bearish(self, engine):
         """MACD histogram exactly 0 -> not > 0, so bearish branch."""
-        score, _ = engine._calculate_technical_score({"macd_histogram": 0})
+        score, *_ = engine._calculate_technical_score({"macd_histogram": 0})
         assert score == 3
 
     def test_macd_none_no_effect(self, engine):
-        score, _ = engine._calculate_technical_score({"macd_histogram": None})
+        score, *_ = engine._calculate_technical_score({"macd_histogram": None})
         assert score == 5
 
     def test_macd_fresh_crossover_bonus(self, engine):
         """MACD just crossed bullish (histogram positive but close to signal line) -> +2 bonus."""
-        score, reasons = engine._calculate_technical_score({
+        score, reasons, *_ = engine._calculate_technical_score({
             "macd_histogram": 0.01,
             "macd_line": 1.0,
             "macd_signal": 0.99,  # Very close -> fresh crossover
@@ -105,78 +105,78 @@ class TestTechnicalScoring:
 
     # --- Volume (upgraded thresholds) ---
     def test_volume_spike_above_3x(self, engine):
-        score, reasons = engine._calculate_technical_score({"volume_ratio": 3.5})
+        score, reasons, *_ = engine._calculate_technical_score({"volume_ratio": 3.5})
         assert score == 7  # 5 + 2
         assert any("spike" in r.lower() for r in reasons)
 
     def test_volume_high_above_2x(self, engine):
-        score, reasons = engine._calculate_technical_score({"volume_ratio": 2.5})
+        score, reasons, *_ = engine._calculate_technical_score({"volume_ratio": 2.5})
         assert score == 6  # 5 + 1
         assert any("volume" in r.lower() for r in reasons)
 
     def test_volume_below_average(self, engine):
         """Volume < 1.0x average -> score -1 (upgraded from 0.5x threshold)."""
-        score, reasons = engine._calculate_technical_score({"volume_ratio": 0.8})
+        score, reasons, *_ = engine._calculate_technical_score({"volume_ratio": 0.8})
         assert score == 4  # 5 - 1
         assert any("below-average" in r.lower() or "Below-average" in r for r in reasons)
 
     def test_volume_low_below_05x(self, engine):
         """Volume < 0.5x (also < 1.0x) still gets -1."""
-        score, reasons = engine._calculate_technical_score({"volume_ratio": 0.3})
+        score, reasons, *_ = engine._calculate_technical_score({"volume_ratio": 0.3})
         assert score == 4  # 5 - 1
 
     def test_volume_normal_no_effect(self, engine):
         """Volume between 1.0x and 2.0x -> no effect."""
-        score, _ = engine._calculate_technical_score({"volume_ratio": 1.5})
+        score, *_ = engine._calculate_technical_score({"volume_ratio": 1.5})
         assert score == 5
 
     def test_volume_none_no_effect(self, engine):
-        score, _ = engine._calculate_technical_score({"volume_ratio": None})
+        score, *_ = engine._calculate_technical_score({"volume_ratio": None})
         assert score == 5
 
     def test_volume_exactly_1x_no_penalty(self, engine):
         """Volume exactly 1.0x -> not below average."""
-        score, _ = engine._calculate_technical_score({"volume_ratio": 1.0})
+        score, *_ = engine._calculate_technical_score({"volume_ratio": 1.0})
         assert score == 5
 
     # --- Bollinger Bands ---
     def test_below_lower_bb(self, engine):
-        score, reasons = engine._calculate_technical_score({
+        score, reasons, *_ = engine._calculate_technical_score({
             "current_price": 100, "bb_lower": 105, "bb_upper": 120
         })
         assert score == 7  # 5 + 2
         assert any("Below lower BB" in r for r in reasons)
 
     def test_above_upper_bb(self, engine):
-        score, reasons = engine._calculate_technical_score({
+        score, reasons, *_ = engine._calculate_technical_score({
             "current_price": 125, "bb_lower": 100, "bb_upper": 120
         })
         assert score == 3  # 5 - 2
         assert any("Above upper BB" in r for r in reasons)
 
     def test_within_bb_no_effect(self, engine):
-        score, _ = engine._calculate_technical_score({
+        score, *_ = engine._calculate_technical_score({
             "current_price": 110, "bb_lower": 100, "bb_upper": 120
         })
         assert score == 5
 
     # --- Moving Averages ---
     def test_above_ma50_and_ma200(self, engine):
-        score, reasons = engine._calculate_technical_score({
+        score, reasons, *_ = engine._calculate_technical_score({
             "price_vs_ma50": "above", "price_vs_ma200": "above"
         })
         assert score == 6  # 5 + 1
         assert any("MA50 & MA200" in r for r in reasons)
 
     def test_below_ma50_and_ma200(self, engine):
-        score, reasons = engine._calculate_technical_score({
+        score, reasons, *_ = engine._calculate_technical_score({
             "price_vs_ma50": "below", "price_vs_ma200": "below"
         })
         assert score == 4  # 5 - 1
         assert any("Below" in r and "MA" in r for r in reasons)
 
     def test_mixed_ma_no_effect(self, engine):
-        score, _ = engine._calculate_technical_score({
+        score, *_ = engine._calculate_technical_score({
             "price_vs_ma50": "above", "price_vs_ma200": "below"
         })
         assert score == 5
@@ -184,7 +184,7 @@ class TestTechnicalScoring:
     # --- Clamping ---
     def test_clamp_at_10(self, engine):
         """All bullish indicators should clamp at 10."""
-        score, _ = engine._calculate_technical_score({
+        score, *_ = engine._calculate_technical_score({
             "rsi": 20, "macd_histogram": 1.0, "volume_ratio": 4.0,
             "current_price": 90, "bb_lower": 95,
             "price_vs_ma50": "above", "price_vs_ma200": "above",
@@ -193,7 +193,7 @@ class TestTechnicalScoring:
 
     def test_clamp_at_0(self, engine):
         """All bearish indicators should clamp at 0."""
-        score, _ = engine._calculate_technical_score({
+        score, *_ = engine._calculate_technical_score({
             "rsi": 80, "macd_histogram": -1.0, "volume_ratio": 0.2,
             "current_price": 130, "bb_upper": 120,
             "price_vs_ma50": "below", "price_vs_ma200": "below",
@@ -202,11 +202,11 @@ class TestTechnicalScoring:
 
     # --- Combinations ---
     def test_rsi_oversold_macd_bullish(self, engine):
-        score, _ = engine._calculate_technical_score({"rsi": 25, "macd_histogram": 0.5})
+        score, *_ = engine._calculate_technical_score({"rsi": 25, "macd_histogram": 0.5})
         assert score == 10  # 5 + 3 + 2 = 10
 
     def test_rsi_overbought_macd_bearish(self, engine):
-        score, _ = engine._calculate_technical_score({"rsi": 75, "macd_histogram": -0.5})
+        score, *_ = engine._calculate_technical_score({"rsi": 75, "macd_histogram": -0.5})
         assert score == 0  # 5 - 3 - 2 = 0
 
     # --- Tech flags ---

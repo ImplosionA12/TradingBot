@@ -77,7 +77,12 @@ class Performance(Base):
 
 # Use absolute path for database to avoid CWD-dependent behavior
 _db_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), DB_PATH)
-engine = create_engine(f"sqlite:///{_db_path}", echo=False)
+engine = create_engine(
+    f"sqlite:///{_db_path}",
+    echo=False,
+    connect_args={"check_same_thread": False},
+    pool_pre_ping=True,
+)
 Base.metadata.create_all(engine)
 Session = sessionmaker(bind=engine)
 
@@ -258,11 +263,14 @@ def update_trailing_sl(trade_id: int, current_price: float, trailing_pct: float 
                     if new_trailing > (trade.trailing_sl or trade.stop_loss or 0):
                         trade.trailing_sl = new_trailing
                         log.info(f"Trade #{trade_id} trailing SL updated to {new_trailing}")
-            else:  # SELL (short)
-                if current_price < (trade.highest_price or trade.entry_price) or trade.highest_price is None:
+            else:  # SELL (short) — track lowest price (reuse highest_price column)
+                best_price = trade.highest_price if trade.highest_price is not None else trade.entry_price
+                if current_price < best_price:
                     trade.highest_price = current_price
                     new_trailing = round(current_price * (1 + trailing_pct), 2)
-                    if new_trailing < (trade.trailing_sl or trade.stop_loss or float("inf")):
+                    # Only move SL down, never up (for shorts)
+                    current_sl = trade.trailing_sl or trade.stop_loss or float("inf")
+                    if new_trailing < current_sl:
                         trade.trailing_sl = new_trailing
                         log.info(f"Trade #{trade_id} trailing SL updated to {new_trailing}")
 

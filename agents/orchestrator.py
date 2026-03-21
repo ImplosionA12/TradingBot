@@ -234,9 +234,16 @@ async def _auto_open_trade(analysis: dict) -> dict:
         sl = analysis.get("stop_loss")
         target = analysis.get("target_price")
         signal = analysis.get("final_signal")
+        ticker = analysis["ticker"]
 
         if not entry or not sl:
             return {"opened": False, "reason": "No entry/stop loss prices"}
+
+        # Prevent duplicate positions in the same ticker
+        from memory.db import get_open_trades
+        open_trades = get_open_trades()
+        if any(t["ticker"] == ticker for t in open_trades):
+            return {"opened": False, "reason": f"Already have an open position in {ticker}"}
 
         entry = float(entry)
         sl = float(sl)

@@ -332,35 +332,31 @@ _STOCK_EXTRACTION_SCHEMA = {
 def validate_nse_ticker(ticker: str) -> bool:
     """
     Validate that a ticker actually exists on NSE.
-    Checks Nifty 50 list first (fast), then common NSE tickers,
-    then yfinance lookup as last resort.
+    Checks known stock lists first (fast), then yfinance as fallback.
     """
     from config import NIFTY50_STOCKS
+    from data.stock_lists import get_nifty500
 
     ticker_upper = ticker.upper()
 
-    # Fast path: check Nifty 50
-    if ticker_upper in [t.upper() for t in NIFTY50_STOCKS]:
+    # Fast path: check all known stocks (Nifty 500 covers most valid tickers)
+    known = {t.upper() for t in NIFTY50_STOCKS}
+    known.update(t.upper() for t in get_nifty500())
+    if ticker_upper in known:
         return True
 
-    # Medium path: accept any .NS ticker that looks reasonable
-    # (alphanumeric, 2-20 chars before .NS, common patterns)
+    # Slow path: verify via yfinance for tickers outside our lists
     clean = ticker_upper.replace(".NS", "").replace(".BO", "")
     if clean and len(clean) <= 20 and clean.replace("-", "").replace("&", "").isalnum():
-        # Try yfinance but don't reject on failure — yfinance is flaky
         try:
             stock = yf.Ticker(ticker)
             hist = stock.history(period="5d")
-            if not hist.empty:
+            if hist is not None and not hist.empty:
                 return True
-            # yfinance returned empty — might be a valid ticker with no recent data
-            # Accept it if it looks like a real ticker (not garbage)
-            log.info(f"[validate] yfinance empty for {ticker} — accepting anyway (looks valid)")
-            return True
         except Exception as e:
-            # yfinance errored — still accept if ticker format looks right
-            log.info(f"[validate] yfinance error for {ticker}: {e} — accepting anyway")
-            return True
+            log.debug(f"[validate] yfinance error for {ticker}: {e}")
+        log.info(f"[validate] Rejected {ticker} — not in known lists and no yfinance data")
+        return False
 
     return False
 

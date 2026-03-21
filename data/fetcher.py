@@ -5,6 +5,7 @@ Falls back to yfinance if Angel One is unavailable or returns None.
 Fundamentals and technical history still use yfinance.
 """
 import time
+import concurrent.futures
 import yfinance as yf
 import pandas as pd
 import numpy as np
@@ -54,12 +55,17 @@ def _safe_float(value) -> float | None:
         return None
 
 
-def fetch_price_history(ticker: str, period: str = "6mo") -> pd.DataFrame | None:
+def fetch_price_history(ticker: str, period: str = "6mo", timeout: int = 30) -> pd.DataFrame | None:
     """Fetch historical OHLCV data for a ticker using yfinance."""
     try:
         log.info(f"Fetching price history for {ticker}, period={period}")
         stock = yf.Ticker(ticker)
-        hist = _retry(stock.history, period=period)
+
+        def _get_history():
+            return _retry(stock.history, period=period)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            hist = pool.submit(_get_history).result(timeout=timeout)
         if hist is None or hist.empty:
             log.warning(f"No price history returned for {ticker}")
             return None
@@ -77,6 +83,9 @@ def fetch_price_history(ticker: str, period: str = "6mo") -> pd.DataFrame | None
             return None
         log.info(f"Got {len(hist)} days of price history for {ticker}")
         return hist
+    except concurrent.futures.TimeoutError:
+        log.warning(f"Price history fetch timed out for {ticker} after {timeout}s")
+        return None
     except Exception as e:
         log.error(f"Failed to fetch price history for {ticker}: {e}")
         return None
@@ -166,12 +175,17 @@ def fetch_live_price(ticker: str) -> dict | None:
         return None
 
 
-def fetch_fundamentals(ticker: str) -> dict | None:
+def fetch_fundamentals(ticker: str, timeout: int = 30) -> dict | None:
     """Fetch fundamental data: P/E, revenue, debt/equity, EPS, etc."""
     try:
         log.info(f"Fetching fundamentals for {ticker}")
         stock = yf.Ticker(ticker)
-        info = stock.info
+
+        def _get_info():
+            return stock.info
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            info = pool.submit(_get_info).result(timeout=timeout)
         if not info or not isinstance(info, dict):
             log.warning(f"No fundamental info returned for {ticker}")
             return None
@@ -209,6 +223,9 @@ def fetch_fundamentals(ticker: str) -> dict | None:
             log.warning(f"No numeric fundamental data for {ticker}")
 
         return fundamentals
+    except concurrent.futures.TimeoutError:
+        log.warning(f"Fundamentals fetch timed out for {ticker} after {timeout}s")
+        return None
     except Exception as e:
         log.error(f"Failed to fetch fundamentals for {ticker}: {e}")
         return None

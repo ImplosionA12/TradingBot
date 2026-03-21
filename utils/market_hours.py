@@ -7,24 +7,25 @@ from config import MARKET_OPEN_HOUR, MARKET_OPEN_MINUTE, MARKET_CLOSE_HOUR, MARK
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
-# NSE holidays 2026 — single source of truth (update annually — source: nseindia.com)
+# NSE holidays 2026 — weekday-only (weekends already non-trading)
+# Source: nseindia.com. holidays.json has full list including weekends.
 NSE_HOLIDAYS = {
-    "2026-01-26",  # Republic Day
-    "2026-03-10",  # Maha Shivaratri
-    "2026-03-17",  # Holi
-    "2026-03-31",  # Id-ul-Fitr
-    "2026-04-02",  # Ram Navami
-    "2026-04-03",  # Mahavir Jayanti / Good Friday
-    "2026-04-14",  # Dr. Ambedkar Jayanti
-    "2026-05-01",  # Maharashtra Day / May Day
-    "2026-07-07",  # Muharram
-    "2026-09-04",  # Ganesh Chaturthi
-    "2026-10-02",  # Mahatma Gandhi Jayanti
-    "2026-10-20",  # Dussehra
-    "2026-11-09",  # Diwali Laxmi Pujan
-    "2026-11-10",  # Diwali Balipratipada
-    "2026-11-30",  # Guru Nanak Jayanti
-    "2026-12-25",  # Christmas
+    "2026-01-26",  # Republic Day (Monday)
+    "2026-03-10",  # Maha Shivaratri (Tuesday)
+    "2026-03-17",  # Holi (Tuesday)
+    "2026-03-31",  # Id-ul-Fitr (Tuesday)
+    "2026-04-02",  # Ram Navami (Thursday)
+    "2026-04-03",  # Mahavir Jayanti (Friday)
+    "2026-04-14",  # Dr. Ambedkar Jayanti (Tuesday)
+    "2026-05-01",  # Maharashtra Day / May Day (Friday)
+    "2026-07-07",  # Muharram (Tuesday)
+    "2026-09-04",  # Ganesh Chaturthi (Friday)
+    "2026-10-02",  # Mahatma Gandhi Jayanti (Friday)
+    "2026-10-20",  # Dussehra (Tuesday)
+    "2026-11-09",  # Diwali Laxmi Pujan (Monday)
+    "2026-11-10",  # Diwali Balipratipada (Tuesday)
+    "2026-11-30",  # Guru Nanak Jayanti (Monday)
+    "2026-12-25",  # Christmas (Friday)
 }
 
 

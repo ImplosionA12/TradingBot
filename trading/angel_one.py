@@ -18,6 +18,8 @@ _auth_token = None
 _feed_token = None
 
 # Cache: Yahoo ticker → Angel One symbol token (e.g., "RELIANCE.NS" → "2885")
+# Bounded to prevent unbounded memory growth during continuous scanning
+_SYMBOL_CACHE_MAX = 600
 _symbol_cache: dict[str, dict] = {}
 
 
@@ -108,6 +110,12 @@ def search_symbol(ticker: str) -> dict | None:
     if not session:
         return None
 
+    # Evict oldest entries if cache is full
+    if len(_symbol_cache) >= _SYMBOL_CACHE_MAX:
+        # Remove first 100 entries (oldest inserted, dict is insertion-ordered)
+        for key in list(_symbol_cache)[:100]:
+            del _symbol_cache[key]
+
     symbol = _ticker_to_symbol(ticker)
     try:
         results = session.searchScrip("NSE", symbol)
@@ -152,9 +160,18 @@ def get_ltp_by_ticker(ticker: str) -> float | None:
 
 
 def _reconnect() -> SmartConnect | None:
-    """Force a fresh session (e.g., after token expiry)."""
+    """Force a fresh session (e.g., after token expiry).
+    Retries once after waiting for a fresh TOTP window if the first attempt fails."""
+    import time as _time
     global _session
     _session = None  # Clear cached session so connect() re-authenticates
+    result = connect()
+    if result is not None:
+        return result
+    # TOTP may have rotated — wait for next 30s window and retry
+    log.info("Angel One reconnect failed, waiting for fresh TOTP window...")
+    _session = None
+    _time.sleep(min(30 - (_time.time() % 30) + 1, 31))
     return connect()
 
 

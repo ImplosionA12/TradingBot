@@ -58,9 +58,7 @@ class TradingEngine:
         market_regime = self._fetch_market_regime()
 
         # Calculate scores
-        tech_score, tech_reasons = self._calculate_technical_score(tech)
-        # Capture flags immediately (thread-safe: use local copy, not self._tech_flags)
-        tech_flags = dict(self._tech_flags)
+        tech_score, tech_reasons, tech_flags = self._calculate_technical_score(tech)
         fund_score, fund_reasons = self._calculate_fundamental_score(fund)
 
         vol_ratio = tech.get("volume_ratio") if tech else None
@@ -128,7 +126,7 @@ class TradingEngine:
         if not tech:
             return {"ticker": ticker, "score": 0, "error": "No data"}
 
-        tech_score, tech_reasons = self._calculate_technical_score(tech)
+        tech_score, tech_reasons, _ = self._calculate_technical_score(tech)
 
         # Apply lightweight filters (no VIX/FII — those require network calls)
         ema200_available = tech.get("price_vs_ema200") not in (None, "N/A")
@@ -215,8 +213,8 @@ class TradingEngine:
 
         return regime
 
-    def _calculate_technical_score(self, tech: dict | None) -> tuple[int, list[str]]:
-        """Start at 5, apply rules, clamp 0-10. Sets self._tech_flags for signal filters."""
+    def _calculate_technical_score(self, tech: dict | None) -> tuple[int, list[str], dict]:
+        """Start at 5, apply rules, clamp 0-10. Returns (score, reasons, tech_flags)."""
         flags = {
             "rsi_oversold_macd_bearish": False,
             "macd_bullish_cross": False,
@@ -226,7 +224,7 @@ class TradingEngine:
         self._tech_flags = flags
 
         if not tech:
-            return 5, ["No technical data"]
+            return 5, ["No technical data"], flags
 
         score = 5
         reasons = []
@@ -295,7 +293,7 @@ class TradingEngine:
         elif below_ma50 and below_ma200:
             score -= 1; reasons.append("Below MA50 & MA200")
 
-        return max(0, min(10, score)), reasons
+        return max(0, min(10, score)), reasons, flags
 
     def _calculate_fundamental_score(self, fund: dict | None) -> tuple[int, list[str]]:
         """Start at 5, apply rules, clamp 0-10."""

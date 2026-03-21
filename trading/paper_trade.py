@@ -155,9 +155,21 @@ def get_portfolio_summary() -> dict:
             "performance": perf,
         }
 
+        # Fetch all prices in parallel instead of sequentially
+        import concurrent.futures
+        price_map = {}
+        if open_trades:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, len(open_trades))) as pool:
+                futures = {pool.submit(_get_current_price, t["ticker"]): t["ticker"] for t in open_trades}
+                for future in concurrent.futures.as_completed(futures):
+                    ticker = futures[future]
+                    try:
+                        price_map[ticker] = future.result(timeout=20)
+                    except Exception:
+                        price_map[ticker] = (None, "")
+
         for trade in open_trades:
-            # Fetch current price for each open position (Angel One → yfinance)
-            current_price, price_source = _get_current_price(trade["ticker"])
+            current_price, price_source = price_map.get(trade["ticker"], (None, ""))
 
             entry = trade.get("entry_price", 0)
             quantity = trade.get("quantity", 0)
