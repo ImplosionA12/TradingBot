@@ -175,11 +175,19 @@ async def start_handler(client: Client, message: Message):
     except Exception as e:
         log.warning(f"Scheduler start failed (non-fatal): {e}")
 
+    # Start continuous market scanner
+    try:
+        from agents.continuous_scanner import start_continuous_scanner
+        start_continuous_scanner()
+    except Exception as e:
+        log.warning(f"Continuous scanner start failed (non-fatal): {e}")
+
     await message.reply_text(
         "\U0001f916 **AI Trading Bot**\n\n"
         "I analyze Indian stocks using:\n"
         "\U0001f4ca Python scoring engine (tech + fundamentals + sentiment)\n"
-        "\U0001f9e0 AI explanation (1 Claude call per analysis)\n\n"
+        "\U0001f9e0 AI explanation (1 Claude call per analysis)\n"
+        "\U0001f50d Continuous scanner (500 stocks, live alerts)\n\n"
         "\U0001f4c5 Scheduled briefings: 9:00 AM & 3:15 PM IST (weekdays)\n\n"
         "Use /help to see all commands."
     )
@@ -194,7 +202,10 @@ async def help_handler(client: Client, message: Message):
         "**/analyze TICKER** - Full multi-agent analysis\n"
         "  _Example: /analyze RELIANCE.NS_\n"
         "  Auto-opens paper trade on BUY/SELL signals\n\n"
-        "**/screen** - Scan all Nifty 50 stocks\n\n"
+        "**/screen** - Scan Nifty 50 stocks (~1 min)\n"
+        "**/screen100** - Scan Nifty 100 (~2-3 min)\n"
+        "**/screen200** - Scan Nifty 200 (~5-6 min)\n"
+        "**/screen500** - Scan Nifty 500 (~12-15 min)\n\n"
         "**/portfolio** - View paper trading portfolio\n\n"
         "**/close TRADE_ID** - Close a paper trade\n"
         "  _Example: /close 5_\n\n"
@@ -257,6 +268,22 @@ async def status_handler(client: Client, message: Message):
         from memory.db import get_open_trades
         open_count = len(get_open_trades())
         lines.append(f"**Open positions:** {open_count}")
+    except Exception:
+        pass
+
+    # Show continuous scanner status
+    try:
+        from agents.continuous_scanner import get_scanner_status
+        ss = get_scanner_status()
+        scanner_emoji = "\u2705" if ss["running"] else "\u274c"
+        lines.append(f"\n\U0001f50d **Continuous Scanner:** {scanner_emoji} {'Running' if ss['running'] else 'Stopped'}")
+        if ss["running"]:
+            lines.append(f"  Cycle: #{ss['cycle']} | Last: {ss['last_cycle_time']}s")
+            lines.append(f"  Alerts sent today: {ss['alerts_sent']}")
+            lines.append(f"  Stocks tracked: {ss['alerted_stocks']}")
+            if ss["current_ticker"]:
+                lines.append(f"  Scanning: {ss['current_ticker']}")
+            lines.append(f"  Market hours: {'Yes' if ss['market_hours'] else 'No'}")
     except Exception:
         pass
 
@@ -463,6 +490,89 @@ async def screen_handler(client: Client, message: Message):
         await message.reply_text(f"\u274c Screening failed: {str(e)[:200]}")
 
 
+async def _run_extended_screen(message: Message, universe_fn, label: str, count: str):
+    """Run screening on an extended stock universe."""
+    if not is_authorized(message):
+        return
+
+    status_msg = await message.reply_text(
+        f"\U0001f50d **Scanning {label} ({count} stocks)...**\n"
+        f"This may take a few minutes."
+    )
+
+    try:
+        from data.stock_lists import get_nifty100, get_nifty200, get_nifty500
+        from agents.python_engine import TradingEngine
+        from bot.formatter import format_screening_results
+
+        universe = universe_fn()
+        engine = TradingEngine()
+        loop = asyncio.get_running_loop()
+
+        results = []
+        total = len(universe)
+
+        for i in range(0, total, 10):
+            batch = universe[i:i + 10]
+            tasks = [loop.run_in_executor(_executor, engine.quick_scan, t) for t in batch]
+            batch_results = await asyncio.gather(*tasks, return_exceptions=True)
+
+            for r in batch_results:
+                if isinstance(r, dict) and not r.get("error"):
+                    results.append(r)
+
+            done = min(i + 10, total)
+            if done % 50 == 0 or done == total:
+                try:
+                    await status_msg.edit_text(
+                        f"\U0001f50d **Scanning {label}...**\n"
+                        f"Progress: {done}/{total} stocks"
+                    )
+                except Exception:
+                    pass
+
+        results.sort(key=lambda x: x.get("score", 0), reverse=True)
+        top = results[:15]
+
+        try:
+            await status_msg.delete()
+        except Exception:
+            pass
+
+        if top:
+            msg = f"\U0001f4ca **{label} Scan Results** ({len(results)} stocks scanned)\n\n"
+            msg += format_screening_results(top)
+            await _send_safe(message, msg)
+        else:
+            await message.reply_text(f"\u26a0\ufe0f No results from {label} scan.")
+
+    except Exception as e:
+        log.error(f"{label} screening failed: {e}")
+        try:
+            await status_msg.delete()
+        except Exception:
+            pass
+        await message.reply_text(f"\u274c {label} screening failed: {str(e)[:200]}")
+
+
+@app.on_message(filters.command("screen100") & filters.private)
+async def screen100_handler(client: Client, message: Message):
+    from data.stock_lists import get_nifty100
+    await _run_extended_screen(message, get_nifty100, "Nifty 100", "~100")
+
+
+@app.on_message(filters.command("screen200") & filters.private)
+async def screen200_handler(client: Client, message: Message):
+    from data.stock_lists import get_nifty200
+    await _run_extended_screen(message, get_nifty200, "Nifty 200", "~200")
+
+
+@app.on_message(filters.command("screen500") & filters.private)
+async def screen500_handler(client: Client, message: Message):
+    from data.stock_lists import get_nifty500
+    await _run_extended_screen(message, get_nifty500, "Nifty 500", "~500")
+
+
 @app.on_message(filters.command("close") & filters.private)
 async def close_handler(client: Client, message: Message):
     """Close a paper trade by ID: /close 5"""
@@ -491,10 +601,8 @@ async def close_handler(client: Client, message: Message):
         async with lock:
             result = await loop.run_in_executor(_executor, close_position, trade_id, None, "manual")
 
+            _cleanup_trade_lock(trade_id)
             if result.get("success"):
-                _cleanup_trade_lock(trade_id)
-            else:
-                _cleanup_trade_lock(trade_id)  # Clean up lock for failed/invalid trades too
                 pnl = result.get("pnl", 0)
                 emoji = "\U0001f7e2" if pnl > 0 else "\U0001f534"
                 await message.reply_text(
@@ -695,7 +803,12 @@ def start_bot():
     try:
         app.run()
     finally:
-        # Clean up scheduler on bot shutdown
+        # Clean up on bot shutdown
+        try:
+            from agents.continuous_scanner import stop_continuous_scanner
+            stop_continuous_scanner()
+        except Exception:
+            pass
         try:
             from utils.scheduler import stop_scheduler
             stop_scheduler()

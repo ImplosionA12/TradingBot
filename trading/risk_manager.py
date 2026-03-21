@@ -2,7 +2,10 @@
 Risk management module.
 Position sizing, stop loss calculation, kill switch, and target computation.
 """
-from config import MAX_LOSS_PER_TRADE, MAX_DAILY_LOSS, MAX_POSITION_SIZE, DEFAULT_CAPITAL
+from config import (
+    MAX_LOSS_PER_TRADE, MAX_DAILY_LOSS, MAX_POSITION_SIZE, DEFAULT_CAPITAL,
+    ATR_STOP_MULTIPLIER, ATR_STOP_MIN_PCT, ATR_STOP_MAX_PCT,
+)
 from utils.logger import get_logger
 
 log = get_logger(__name__)
@@ -133,17 +136,23 @@ def calculate_stop_loss(entry_price: float, direction: str = "BUY",
         direction = direction.upper()
         results = {}
 
-        # ATR-based stop (2x ATR)
+        # ATR-based stop (1.5x ATR, clamped between 1.5% and 5% of entry)
         if atr is not None and atr > 0:
-            atr_multiplier = 2.0
-            if direction == "BUY":
-                atr_stop = entry_price - (atr * atr_multiplier)
-            else:
-                atr_stop = entry_price + (atr * atr_multiplier)
-            results["atr_stop"] = round(atr_stop, 2)
-            results["atr_distance_percent"] = round(abs(entry_price - atr_stop) / entry_price * 100, 2)
+            atr_distance = atr * ATR_STOP_MULTIPLIER
+            min_distance = entry_price * ATR_STOP_MIN_PCT  # 1.5% floor
+            max_distance = entry_price * ATR_STOP_MAX_PCT  # 5% ceiling
+            clamped_distance = max(min_distance, min(atr_distance, max_distance))
 
-        # Percentage-based stop (MAX_LOSS_PER_TRADE, default 3%)
+            if direction == "BUY":
+                atr_stop = entry_price - clamped_distance
+            else:
+                atr_stop = entry_price + clamped_distance
+            results["atr_stop"] = round(atr_stop, 2)
+            results["atr_raw_distance"] = round(atr_distance, 2)
+            results["atr_clamped_distance"] = round(clamped_distance, 2)
+            results["atr_distance_percent"] = round(clamped_distance / entry_price * 100, 2)
+
+        # Percentage-based fallback stop (MAX_LOSS_PER_TRADE, default 3%)
         pct = MAX_LOSS_PER_TRADE
         if direction == "BUY":
             pct_stop = entry_price * (1 - pct)
@@ -152,16 +161,11 @@ def calculate_stop_loss(entry_price: float, direction: str = "BUY",
         results["percentage_stop"] = round(pct_stop, 2)
         results["percentage_distance"] = pct * 100
 
-        # Choose best method
+        # Choose method: prefer ATR-based (already clamped), fall back to percentage
         if method == "auto":
             if "atr_stop" in results:
-                # For LONG (BUY): use the HIGHER stop (tighter, closer to entry)
-                # For SHORT (SELL): use the LOWER stop (tighter, closer to entry)
-                if direction == "BUY":
-                    results["recommended_stop"] = max(results["atr_stop"], results["percentage_stop"])
-                else:
-                    results["recommended_stop"] = min(results["atr_stop"], results["percentage_stop"])
-                results["method_used"] = "atr" if results["recommended_stop"] == results["atr_stop"] else "percentage"
+                results["recommended_stop"] = results["atr_stop"]
+                results["method_used"] = "atr"
             else:
                 results["recommended_stop"] = results["percentage_stop"]
                 results["method_used"] = "percentage"

@@ -16,7 +16,7 @@ AGENT_WEIGHTS = {
     "risk": 0.15,
 }
 
-SIGNAL_VALUES = {"BUY": 1, "HOLD": 0, "SELL": -1}
+SIGNAL_VALUES = {"STRONG BUY": 1, "BUY": 1, "HOLD": 0, "WATCH": 0, "SELL": -1}
 
 
 def _safe_float(value) -> float | None:

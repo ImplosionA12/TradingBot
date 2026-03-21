@@ -1,6 +1,12 @@
 """
 Extended stock lists for scanning.
-Nifty 200 components — updated quarterly from nseindia.com.
+Tiered stock universe — updated quarterly from nseindia.com.
+
+Tiers:
+- Nifty 50: config.py (blue chip, most liquid)
+- Nifty 100: + Next 50
+- Nifty 200: + Midcap 100
+- Nifty 500: + Smallcap 250+
 """
 
 # Nifty Next 50 (51-100)
@@ -20,7 +26,7 @@ NIFTY_NEXT50 = [
     "ZOMATO.NS", "ZYDUSLIFE.NS",
 ]
 
-# Nifty Midcap 100 (selection — top 100 midcap stocks)
+# Nifty Midcap 100 (101-200)
 NIFTY_MIDCAP100 = [
     "AARTIIND.NS", "ACC.NS", "ALKEM.NS", "ANGELONE.NS",
     "APLAPOLLO.NS", "ASTRAL.NS", "AUBANK.NS", "BALKRISIND.NS",
@@ -48,6 +54,93 @@ NIFTY_MIDCAP100 = [
     "VOLTAS.NS", "WHIRLPOOL.NS", "ZEEL.NS",
 ]
 
+# Nifty Smallcap 250+ (201-500) — broader market coverage
+NIFTY_SMALLCAP = [
+    # Chemicals & Specialty
+    "ATUL.NS", "CLEAN.NS", "FINEORG.NS", "FLUOROCHEM.NS",
+    "GALAXYSURF.NS", "NAVINFLUOR.NS", "NOCIL.NS", "ROSSARI.NS",
+    "TATAINVEST.NS", "VINATIORGN.NS",
+    # IT & Tech
+    "HAPPSTMNDS.NS", "MASTEK.NS", "MSTCLTD.NS", "NEWGEN.NS",
+    "NIITLTD.NS", "ROUTE.NS", "TANLA.NS", "ZENSAR.NS",
+    "BIRLASOFT.NS", "SONATSOFTW.NS",
+    # Pharma & Healthcare
+    "AUROPHARMA.NS", "AJANTPHARM.NS", "APLLTD.NS", "DRPATTHY.NS",
+    "ERIS.NS", "GLAND.NS", "IPCALAB.NS", "JBCHEPHARM.NS",
+    "LALPATHLAB.NS", "MAXHEALTH.NS", "MEDANTA.NS", "PGHL.NS",
+    "RAINBOW.NS", "SANOFI.NS", "SOLARA.NS", "SUVENPHAR.NS",
+    # Banking & Finance
+    "CUB.NS", "EQUITASBNK.NS", "IDFC.NS", "KARURVYSYA.NS",
+    "MAHABANK.NS", "SOUTHBANK.NS", "TMBANK.NS",
+    "AAVAS.NS", "APTUS.NS", "CREDITACC.NS", "HOMEFIRST.NS",
+    "MUTHOOTCAP.NS", "SBFC.NS",
+    # Consumer & Retail
+    "ABFRL.NS", "BATA.NS", "DEVYANI.NS", "DMART.NS",
+    "MANYAVAR.NS", "MEDPLUS.NS", "NYKAA.NS", "PAYTM.NS",
+    "RELAXO.NS", "SAPPHIRE.NS", "SHOPERSTOP.NS",
+    "TTML.NS", "VMART.NS", "CAMPUS.NS",
+    # Auto & Auto Ancillary
+    "AMARAJABAT.NS", "APOLLOTYRE.NS", "ASHOKLEY.NS", "BHARATFORG.NS",
+    "CRAFTSMAN.NS", "ENDURANCE.NS",
+    "SCHAEFFLER.NS", "SKFINDIA.NS", "SUNDRMFAST.NS", "SUPRAJIT.NS",
+    "TITAGARH.NS", "VARROC.NS",
+    # Infrastructure & Construction
+    "AHLUCONT.NS", "BDL.NS", "COCHINSHIP.NS", "ENGINERSIN.NS",
+    "GRINFRA.NS", "HCC.NS", "IRB.NS", "IRCON.NS",
+    "JSWINFRA.NS", "KEC.NS", "KPIL.NS", "LTIM.NS",
+    "NBCC.NS", "NCC.NS", "NLCINDIA.NS", "PEL.NS",
+    "RVNL.NS", "SJVN.NS",
+    # Metals & Mining
+    "HINDZINC.NS", "MOIL.NS", "NATIONALUM.NS", "RATNAMANI.NS",
+    "WELCORP.NS",
+    # Energy & Power
+    "ADANIENSOL.NS", "CESC.NS", "IGL.NS", "JSW.NS",
+    "JSWENERGY.NS", "MGL.NS", "POWERMECH.NS",
+    "SUZLON.NS",
+    # Cement & Building Materials
+    "BIRLA.NS", "DALMIASUGAR.NS", "HEIDELBERG.NS", "INDIACEM.NS",
+    "JKLAKSHMI.NS", "NUVOCO.NS", "PRISMJOINS.NS", "SHREECEM.NS",
+    "STARCEMENT.NS",
+    # Textiles & Apparel
+    "ARVIND.NS", "RAYMOND.NS", "TRIDENT.NS", "WELSPUNLIV.NS",
+    # Telecom & Media
+    "BHARTIARTL.NS", "IDEA.NS", "NAZARA.NS", "NETWORK18.NS",
+    "RADIOCITY.NS", "SAREGAMA.NS", "TV18BRDCST.NS", "TVTODAY.NS",
+    # Insurance
+    "GODIGIT.NS", "HDFCLIFE.NS", "POLICYBZR.NS",
+    # Real Estate
+    "BRIGADE.NS", "GODREJPROP.NS", "LODHA.NS", "MAHLIFE.NS",
+    "RUSTOMJEE.NS", "SOBHA.NS", "SUNTECK.NS",
+    # Diversified & Conglomerate
+    "AFFLE.NS", "BAYERCROP.NS", "CASTROLIND.NS", "CENTURYTEX.NS",
+    "CROMPTON.NS", "CERA.NS", "GILLETTE.NS", "GLAXO.NS",
+    "GRSE.NS", "INDIGOPNTS.NS", "KAJARIACER.NS", "KANSAINER.NS",
+    "KARNATKABNK.NS", "LAXMIMACH.NS", "MAZDOCK.NS", "MMTC.NS",
+    "MOTILALOFS.NS", "PFIZER.NS", "QUESS.NS", "RITES.NS",
+    "SCI.NS", "SPARC.NS", "TVSHLDNG.NS",
+    # Agri & Sugar
+    "BALRAMCHIN.NS", "EID.NS", "GODREJAGRO.NS",
+    "KRBL.NS", "RENUKA.NS", "TRIVENI.NS", "UPL.NS",
+    # Capital Goods & Engineering
+    "AIAENG.NS", "BHEL.NS", "CARBORUNIV.NS", "DATAPATTNS.NS",
+    "GRINDWELL.NS", "ISGEC.NS", "JYOTHYLAB.NS", "KAYNES.NS",
+    "LXCHEM.NS", "MAPMYINDIA.NS", "PRAJIND.NS",
+    "SWANENERGY.NS", "TRITURBINE.NS", "TTPOWERGEN.NS",
+    # Logistics & Transport
+    "BLUEDART.NS", "GATI.NS", "MAHLOG.NS", "TCI.NS",
+    "TCITRANSCO.NS", "VRLLOG.NS",
+    # Paper & Packaging
+    "JKLPAPER.NS", "ORIENTPPR.NS", "TCPL.NS", "UFLEX.NS",
+    # Hotels & Tourism
+    "CHALET.NS", "EIH.NS", "INDHOTEL.NS", "LEMONTREE.NS",
+    "MAHINDHOLIDAY.NS",
+    # Education & Services
+    "APTECHT.NS", "ABORTIONCL.NS",
+    # Defence
+    "BEL.NS", "PARAS.NS",
+]
+
+
 # Sector mapping for sector momentum analysis
 SECTOR_MAP = {
     "IT": ["TCS.NS", "INFY.NS", "HCLTECH.NS", "WIPRO.NS", "TECHM.NS", "LTIM.NS", "COFORGE.NS", "MPHASIS.NS", "PERSISTENT.NS", "KPITTECH.NS"],
@@ -58,15 +151,40 @@ SECTOR_MAP = {
     "Metal": ["TATASTEEL.NS", "JSWSTEEL.NS", "HINDALCO.NS", "VEDL.NS", "SAIL.NS", "NMDC.NS", "COALINDIA.NS"],
     "Energy": ["RELIANCE.NS", "ONGC.NS", "BPCL.NS", "IOC.NS", "NTPC.NS", "POWERGRID.NS", "TATAPOWER.NS", "ADANIGREEN.NS", "NHPC.NS", "GAIL.NS"],
     "Finance": ["BAJFINANCE.NS", "BAJAJFINSV.NS", "CHOLAFIN.NS", "SHRIRAMFIN.NS", "MUTHOOTFIN.NS", "MANAPPURAM.NS", "LICHSGFIN.NS", "PFC.NS", "RECLTD.NS"],
-    "Realty": ["DLF.NS", "OBEROIRLTY.NS", "PRESTIGE.NS", "PHOENIXLTD.NS", "GODREJCP.NS"],
+    "Realty": ["DLF.NS", "OBEROIRLTY.NS", "PRESTIGE.NS", "PHOENIXLTD.NS", "GODREJPROP.NS", "BRIGADE.NS", "SOBHA.NS", "LODHA.NS"],
     "Infra": ["LT.NS", "ADANIPORTS.NS", "ULTRACEMCO.NS", "GRASIM.NS", "AMBUJACEM.NS", "ACC.NS", "SIEMENS.NS", "ABB.NS", "HAL.NS", "BEL.NS"],
+    "Defence": ["HAL.NS", "BEL.NS", "BDL.NS", "COCHINSHIP.NS", "GRSE.NS", "MAZDOCK.NS"],
+    "Chemicals": ["ATUL.NS", "DEEPAKNTR.NS", "PIIND.NS", "SRF.NS", "NAVINFLUOR.NS", "FINEORG.NS", "CLEAN.NS"],
 }
 
 
-def get_full_stock_universe() -> list[str]:
-    """Return deduplicated list of all ~200 stocks for evening scanning."""
+def get_nifty100() -> list[str]:
+    """Return Nifty 100 (50 + Next 50)."""
     from config import NIFTY50_STOCKS
-    all_stocks = set(NIFTY50_STOCKS)
-    all_stocks.update(NIFTY_NEXT50)
-    all_stocks.update(NIFTY_MIDCAP100)
-    return sorted(all_stocks)
+    stocks = set(NIFTY50_STOCKS)
+    stocks.update(NIFTY_NEXT50)
+    return sorted(stocks)
+
+
+def get_nifty200() -> list[str]:
+    """Return Nifty 200 (50 + Next 50 + Midcap 100)."""
+    from config import NIFTY50_STOCKS
+    stocks = set(NIFTY50_STOCKS)
+    stocks.update(NIFTY_NEXT50)
+    stocks.update(NIFTY_MIDCAP100)
+    return sorted(stocks)
+
+
+def get_nifty500() -> list[str]:
+    """Return Nifty 500 (all tiers combined)."""
+    from config import NIFTY50_STOCKS
+    stocks = set(NIFTY50_STOCKS)
+    stocks.update(NIFTY_NEXT50)
+    stocks.update(NIFTY_MIDCAP100)
+    stocks.update(NIFTY_SMALLCAP)
+    return sorted(stocks)
+
+
+def get_full_stock_universe() -> list[str]:
+    """Return deduplicated list of all stocks. Alias for get_nifty500."""
+    return get_nifty500()

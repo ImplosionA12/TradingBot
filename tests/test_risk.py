@@ -124,25 +124,24 @@ class TestStopLoss:
         assert result["recommended_stop"] == round(100.0 * (1 + MAX_LOSS_PER_TRADE), 2)
 
     def test_buy_atr_stop(self):
+        # ATR=2.0, 1.5*2=3.0, min=1.5%=1.5, max=5%=5.0, clamped=3.0
         result = calculate_stop_loss(100.0, "BUY", atr=2.0, method="atr")
-        assert result["recommended_stop"] == 96.0  # 100 - 2*2
+        assert result["recommended_stop"] == 97.0  # 100 - 3.0
 
     def test_sell_atr_stop(self):
+        # ATR=2.0, 1.5*2=3.0, clamped=3.0
         result = calculate_stop_loss(100.0, "SELL", atr=2.0, method="atr")
-        assert result["recommended_stop"] == 104.0  # 100 + 2*2
+        assert result["recommended_stop"] == 103.0  # 100 + 3.0
 
-    def test_auto_picks_tighter_for_buy(self):
-        """Auto method picks the tighter (higher for BUY) stop."""
-        result = calculate_stop_loss(100.0, "BUY", atr=0.5, method="auto")
-        atr_stop = 100 - 0.5 * 2  # 99.0
-        pct_stop = 100 * (1 - MAX_LOSS_PER_TRADE)  # 97.0
-        assert result["recommended_stop"] == max(atr_stop, pct_stop)
+    def test_auto_uses_atr_when_available(self):
+        """Auto method uses ATR-based stop (clamped 1.5%-5%) when ATR is available."""
+        result = calculate_stop_loss(100.0, "BUY", atr=2.0, method="auto")
+        assert result["recommended_stop"] == 97.0
+        assert result["method_used"] == "atr"
 
-    def test_auto_picks_tighter_for_sell(self):
-        result = calculate_stop_loss(100.0, "SELL", atr=0.5, method="auto")
-        atr_stop = 100 + 0.5 * 2  # 101.0
-        pct_stop = 100 * (1 + MAX_LOSS_PER_TRADE)  # 103.0
-        assert result["recommended_stop"] == min(atr_stop, pct_stop)
+    def test_auto_uses_percentage_when_no_atr(self):
+        result = calculate_stop_loss(100.0, "BUY", atr=None, method="auto")
+        assert result["method_used"] == "percentage"
 
     def test_invalid_entry(self):
         result = calculate_stop_loss(0, "BUY")
@@ -157,9 +156,22 @@ class TestStopLoss:
         assert result["recommended_stop"] < 100.0
 
     def test_atr_distance_percent(self):
+        # ATR=5.0, 1.5*5=7.5, but max=5% of 100=5.0, clamped to 5.0
         result = calculate_stop_loss(100.0, "BUY", atr=5.0)
         assert "atr_distance_percent" in result
-        assert result["atr_distance_percent"] == 10.0  # (100-90)/100*100
+        assert result["atr_distance_percent"] == 5.0  # clamped to 5% ceiling
+
+    def test_atr_stop_floor(self):
+        """ATR too small -> stop at minimum 1.5% away."""
+        result = calculate_stop_loss(100.0, "BUY", atr=0.1, method="atr")
+        # 1.5*0.1=0.15, but min=1.5%=1.5, so clamped to 1.5
+        assert result["recommended_stop"] == 98.5  # 100 - 1.5
+
+    def test_atr_stop_ceiling(self):
+        """ATR too large -> stop at maximum 5% away."""
+        result = calculate_stop_loss(100.0, "BUY", atr=50.0, method="atr")
+        # 1.5*50=75, but max=5%=5.0, so clamped to 5.0
+        assert result["recommended_stop"] == 95.0  # 100 - 5.0
 
 
 class TestTarget:

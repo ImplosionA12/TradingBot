@@ -13,7 +13,7 @@ MAX_MSG_LENGTH = 4096
 def _signal_emoji(signal: str) -> str:
     if not signal:
         return "\u2754"
-    return {"BUY": "\U0001f7e2", "SELL": "\U0001f534", "HOLD": "\U0001f7e1"}.get(signal.upper(), "\u2754")
+    return {"STRONG BUY": "\U0001f7e2", "BUY": "\U0001f7e2", "SELL": "\U0001f534", "HOLD": "\U0001f7e1", "WATCH": "\U0001f440"}.get(signal.upper(), "\u2754")
 
 
 def _confidence_bar(score, max_score=10) -> str:

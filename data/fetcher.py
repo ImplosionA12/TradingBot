@@ -300,11 +300,15 @@ def fetch_technical_indicators(ticker: str) -> dict | None:
         volume = hist["Volume"]
         num_days = len(hist)
 
-        # Moving averages
+        # Moving averages (SMA)
         ma20 = close.rolling(window=20).mean()
         ma50 = close.rolling(window=50).mean()
         ma100 = close.rolling(window=100).mean() if num_days >= 100 else pd.Series(dtype=float)
         ma200 = close.rolling(window=200).mean() if num_days >= 200 else pd.Series(dtype=float)
+
+        # Exponential Moving Averages (for trend filter)
+        ema50 = close.ewm(span=50, adjust=False).mean()
+        ema200 = close.ewm(span=200, adjust=False).mean() if num_days >= 200 else pd.Series(dtype=float)
 
         # RSI (with division-by-zero protection)
         rsi = _calculate_rsi(close)
@@ -324,6 +328,8 @@ def fetch_technical_indicators(ticker: str) -> dict | None:
         current_price = float(close.iloc[-1])
         ma50_val = _safe_series_last(ma50)
         ma200_val = _safe_series_last(ma200)
+        ema50_val = _safe_series_last(ema50)
+        ema200_val = _safe_series_last(ema200)
         avg_vol_val = _safe_series_last(avg_volume_20)
 
         # Price vs MA — return "N/A" when MA is unavailable instead of false comparison
@@ -336,6 +342,12 @@ def fetch_technical_indicators(ticker: str) -> dict | None:
             price_vs_ma200 = "above" if current_price > ma200_val else "below"
         else:
             price_vs_ma200 = "N/A"
+
+        # Price vs EMA200 (for trend filter)
+        if ema200_val is not None:
+            price_vs_ema200 = "above" if current_price > ema200_val else "below"
+        else:
+            price_vs_ema200 = "N/A"
 
         # MA crossover — only report when both MAs are available
         if ma50_val is not None and ma200_val is not None:
@@ -374,6 +386,8 @@ def fetch_technical_indicators(ticker: str) -> dict | None:
             "ma50": ma50_val,
             "ma100": _safe_series_last(ma100),
             "ma200": ma200_val,
+            "ema50": ema50_val,
+            "ema200": ema200_val,
             "rsi": _safe_series_last(rsi),
             "macd_line": _safe_series_last(macd["macd_line"]),
             "macd_signal": _safe_series_last(macd["signal_line"]),
@@ -387,6 +401,7 @@ def fetch_technical_indicators(ticker: str) -> dict | None:
             "volume_ratio": volume_ratio,
             "price_vs_ma50": price_vs_ma50,
             "price_vs_ma200": price_vs_ma200,
+            "price_vs_ema200": price_vs_ema200,
             "ma50_vs_ma200": ma_crossover,
             "price_change_5d": price_change_5d,
             "price_change_20d": price_change_20d,
