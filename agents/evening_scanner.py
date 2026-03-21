@@ -1,10 +1,10 @@
 """
 Evening Scanner — runs at 8 PM IST to find tomorrow's best picks.
 
-Scans ~200 stocks across 4 setups:
+Scans ~500 stocks across 4 setups:
 1. Oversold Bounce: RSI < 35, above 200MA, volume spike, strong fundamentals
 2. Breakout: Near resistance, rising volume, MACD about to cross bullish
-3. News Catalysts: Earnings/events tomorrow
+3. News Catalysts: Stocks mentioned positively in recent market news (Claude-extracted)
 4. Sector Momentum: Strongest sectors today, FII sector buying
 
 Picks top 5 across all setups, runs full 5-agent analysis on each.
@@ -34,7 +34,7 @@ def _scan_stock(ticker: str) -> dict | None:
             return None
 
         # Calculate scores
-        tech_score, tech_reasons = engine._calculate_technical_score(tech)
+        tech_score, tech_reasons, _ = engine._calculate_technical_score(tech)
         fund = fetch_fundamentals(ticker)
         fund_score, fund_reasons = engine._calculate_fundamental_score(fund)
 
@@ -75,6 +75,9 @@ def _scan_stock(ticker: str) -> dict | None:
 
         # --- Setup 2: Breakout ---
         _check_breakout(result)
+
+        # --- Setup 3: News Catalyst (if news data provided via _news_catalysts) ---
+        _check_news_catalyst(result)
 
         # Total setup score = sum of individual setup scores + base tech/fund
         result["total_score"] = result["setup_score"] + (tech_score * 0.3) + (fund_score * 0.2)
@@ -216,6 +219,100 @@ def _check_breakout(result: dict):
     result["setup_score"] += score
 
 
+# Module-level cache: populated once per evening scan, consumed by _check_news_catalyst
+_news_catalysts: dict[str, dict] = {}  # ticker -> {sentiment_score, catalyst, headline, mention_count}
+
+
+def _fetch_news_catalysts() -> dict[str, dict]:
+    """
+    Setup 3: Fetch market news, extract stock mentions with sentiment.
+    Returns dict of ticker -> catalyst data.
+    """
+    try:
+        from data.news import fetch_market_news, extract_stock_mentions
+
+        articles = fetch_market_news(max_articles=20)
+        if not articles:
+            log.info("[Evening Scan] No market news found for catalyst detection")
+            return {}
+
+        mentions = extract_stock_mentions(articles)
+        if not mentions:
+            log.info("[Evening Scan] No stock mentions extracted from news")
+            return {}
+
+        catalysts = {}
+        for m in mentions:
+            ticker = m.get("ticker", "")
+            if not ticker:
+                continue
+            catalysts[ticker] = {
+                "sentiment_score": m.get("sentiment_score", 0),
+                "catalyst": m.get("catalyst", "News mention"),
+                "headline": m.get("headline", ""),
+                "mention_count": m.get("mention_count", 1),
+            }
+
+        log.info(f"[Evening Scan] Found news catalysts for {len(catalysts)} stocks")
+        return catalysts
+    except Exception as e:
+        log.warning(f"[Evening Scan] News catalyst fetch failed: {e}")
+        return {}
+
+
+def _check_news_catalyst(result: dict):
+    """
+    Setup 3: News Catalyst
+    - Stock mentioned in recent market news
+    - Positive sentiment from Claude extraction
+    - Multiple mentions = stronger signal
+    - Must have decent technicals (tech_score >= 5) to avoid value traps
+    """
+    ticker = result.get("ticker", "")
+    catalyst_data = _news_catalysts.get(ticker)
+    if not catalyst_data:
+        return
+
+    sentiment = catalyst_data.get("sentiment_score", 0)
+    mention_count = catalyst_data.get("mention_count", 1)
+    catalyst = catalyst_data.get("catalyst", "News mention")
+    tech_score = result.get("tech_score", 0)
+
+    # Only flag positive catalysts with decent technicals
+    if sentiment <= 0 or tech_score < 5:
+        return
+
+    score = 0
+    reasons = []
+
+    # Sentiment strength
+    if sentiment >= 7:
+        score += 4
+        reasons.append(f"Strong positive catalyst ({sentiment:+d}): {catalyst}")
+    elif sentiment >= 4:
+        score += 3
+        reasons.append(f"Positive catalyst ({sentiment:+d}): {catalyst}")
+    else:
+        score += 2
+        reasons.append(f"Mild positive catalyst ({sentiment:+d}): {catalyst}")
+
+    # Multiple mentions = more attention
+    if mention_count >= 3:
+        score += 2
+        reasons.append(f"High news coverage ({mention_count} mentions)")
+    elif mention_count >= 2:
+        score += 1
+        reasons.append(f"Multiple mentions ({mention_count})")
+
+    result["setups"].append({
+        "type": "NEWS_CATALYST",
+        "label": "News Catalyst",
+        "score": score,
+        "reasons": reasons,
+    })
+    result["setup_score"] += score
+
+
 def _get_sector_momentum() -> dict:
     """
     Setup 4: Calculate sector-wise momentum.
@@ -264,6 +361,15 @@ async def run_evening_scan(top_n: int = 5) -> dict:
     log.info(f"=== EVENING SCAN STARTED — scanning {len(universe)} stocks ===")
 
     loop = asyncio.get_running_loop()
+
+    # Step 0: Fetch news catalysts (populates module-level _news_catalysts)
+    global _news_catalysts
+    try:
+        _news_catalysts = await loop.run_in_executor(_executor, _fetch_news_catalysts)
+        log.info(f"[Evening Scan] News catalysts loaded: {len(_news_catalysts)} stocks")
+    except Exception as e:
+        log.warning(f"[Evening Scan] News catalyst fetch failed: {e}")
+        _news_catalysts = {}
 
     # Step 1: Scan all stocks in parallel batches
     all_results = []
@@ -340,5 +446,6 @@ async def run_evening_scan(top_n: int = 5) -> dict:
         "candidates_found": len(all_results),
         "stocks_scanned": len(universe),
         "sector_momentum": sector_momentum,
+        "news_catalysts_found": len(_news_catalysts),
         "scan_time_seconds": round(elapsed, 1),
     }

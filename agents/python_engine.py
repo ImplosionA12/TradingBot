@@ -8,7 +8,8 @@ Filters applied before any BUY signal:
 2. MACD confirmation — RSI oversold requires MACD not bearish
 3. Market regime — VIX > 25 blocks BUY, FII net short reduces scores
 4. Volume confirmation — breakouts need volume > 1.5x average
-5. ATR-based stop loss — 1.5x ATR, clamped 1.5%-5%
+5. Weekly trend — bearish weekly trend blocks BUY (multi-timeframe)
+6. ATR-based stop loss — 1.5x ATR, clamped 1.5%-5%
 """
 from utils.logger import get_logger
 from data.fetcher import fetch_technical_indicators, fetch_live_price, fetch_fundamentals
@@ -408,6 +409,10 @@ class TradingEngine:
         vix = regime.get("vix") or 0
         vix_high = regime.get("vix_level") == "HIGH"
 
+        # Weekly timeframe confirmation
+        weekly_trend = tech_data.get("weekly_trend", "N/A")
+        weekly_bearish = weekly_trend == "BEARISH"
+
         # Determine signal with filters
         if adjusted_total >= 7 and tech_score >= 6:
             # Would be BUY — check filters
@@ -416,6 +421,8 @@ class TradingEngine:
             elif not price_above_ema200:
                 signal = "WATCH"
             elif macd_bearish_conflict:
+                signal = "WATCH"
+            elif weekly_bearish:
                 signal = "WATCH"
             elif adjusted_total >= 8.5 and tech_score >= 7 and vix < VIX_ELEVATED_THRESHOLD:
                 signal = "STRONG BUY"
@@ -508,11 +515,14 @@ class TradingEngine:
         flags = tech_flags if tech_flags is not None else self._tech_flags
 
         ema200_available = tech.get("price_vs_ema200") not in (None, "N/A")
+        weekly_trend = tech.get("weekly_trend", "N/A")
         return {
             "trend_ok": (not ema200_available) or (tech.get("price_vs_ema200") == "above"),
             "macd_ok": not flags.get("rsi_oversold_macd_bearish", False),
             "vix_ok": regime.get("vix_level") != "HIGH",
             "volume_ok": (tech.get("volume_ratio") or 1.0) >= 1.0,
+            "weekly_trend_ok": weekly_trend != "BEARISH",
+            "weekly_trend": weekly_trend,
         }
 
     def _find_support_resistance(self, tech: dict | None) -> tuple[float | None, float | None]:

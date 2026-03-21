@@ -69,6 +69,12 @@ MAX_DAILY_LOSS = _env_float("MAX_DAILY_LOSS", 0.06)
 MAX_POSITION_SIZE = _env_float("MAX_POSITION_SIZE", 0.10)
 DEFAULT_CAPITAL = _env_float("DEFAULT_CAPITAL", 100000)
 
+# --- Slippage & Brokerage ---
+SLIPPAGE_PCT = _env_float("SLIPPAGE_PCT", 0.001)          # 0.1% slippage per side
+BROKERAGE_PCT = _env_float("BROKERAGE_PCT", 0.0003)       # 0.03% brokerage per side
+STT_PCT = _env_float("STT_PCT", 0.001)                    # 0.1% STT on sell side (delivery)
+OTHER_CHARGES_PCT = _env_float("OTHER_CHARGES_PCT", 0.0002) # Exchange + SEBI + stamp duty
+
 # --- ATR Stop Loss ---
 ATR_STOP_MULTIPLIER = _env_float("ATR_STOP_MULTIPLIER", 1.5)
 ATR_STOP_MIN_PCT = _env_float("ATR_STOP_MIN_PCT", 0.015)

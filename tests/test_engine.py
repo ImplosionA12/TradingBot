@@ -830,6 +830,56 @@ class TestSignalFilters:
         assert filters["macd_ok"] is True
         assert filters["vix_ok"] is True
 
+    def test_weekly_trend_filter_bearish(self, engine):
+        engine._tech_flags = {"rsi_oversold_macd_bearish": False}
+        filters = engine._get_signal_filters(
+            {"price_vs_ema200": "above", "volume_ratio": 1.5, "weekly_trend": "BEARISH"},
+            {"vix_level": "NORMAL"},
+        )
+        assert filters["weekly_trend_ok"] is False
+        assert filters["weekly_trend"] == "BEARISH"
+
+    def test_weekly_trend_filter_bullish(self, engine):
+        engine._tech_flags = {"rsi_oversold_macd_bearish": False}
+        filters = engine._get_signal_filters(
+            {"price_vs_ema200": "above", "volume_ratio": 1.5, "weekly_trend": "BULLISH"},
+            {"vix_level": "NORMAL"},
+        )
+        assert filters["weekly_trend_ok"] is True
+
+    def test_weekly_trend_na_passes(self, engine):
+        engine._tech_flags = {"rsi_oversold_macd_bearish": False}
+        filters = engine._get_signal_filters(
+            {"price_vs_ema200": "above", "volume_ratio": 1.5},
+            {"vix_level": "NORMAL"},
+        )
+        assert filters["weekly_trend_ok"] is True
+
+
+class TestWeeklyTrendSignal:
+    """Test that bearish weekly trend blocks BUY signals."""
+
+    def test_bearish_weekly_blocks_buy(self, engine):
+        """Score qualifies for BUY but weekly trend is bearish -> WATCH."""
+        tech_data = {"price_vs_ema200": "above", "weekly_trend": "BEARISH"}
+        flags = {"rsi_oversold_macd_bearish": False}
+        signal, _ = engine._determine_signal(8.0, 7, tech_data, {"vix_level": "NORMAL"}, flags)
+        assert signal == "WATCH"
+
+    def test_bullish_weekly_allows_buy(self, engine):
+        """Score qualifies for BUY and weekly trend is bullish -> BUY."""
+        tech_data = {"price_vs_ema200": "above", "weekly_trend": "BULLISH"}
+        flags = {"rsi_oversold_macd_bearish": False}
+        signal, _ = engine._determine_signal(8.0, 7, tech_data, {"vix_level": "NORMAL"}, flags)
+        assert signal in ("BUY", "STRONG BUY")
+
+    def test_weekly_na_allows_buy(self, engine):
+        """N/A weekly trend should not block BUY."""
+        tech_data = {"price_vs_ema200": "above", "weekly_trend": "N/A"}
+        flags = {"rsi_oversold_macd_bearish": False}
+        signal, _ = engine._determine_signal(8.0, 7, tech_data, {"vix_level": "NORMAL"}, flags)
+        assert signal in ("BUY", "STRONG BUY")
+
 
 # ===========================================================================
 # Risk Levels (10+ tests)

@@ -128,10 +128,13 @@ async def _monitor_positions():
                             _cleanup_trade_lock(trade_id)
                             log.info(f"Auto-closed {pos['ticker']} — {reason}")
                             emoji = "\U0001f6a8" if "stop" in reason else "\U0001f4c9"
+                            costs_line = f"\nCosts: \u20b9{result.get('trading_costs', 0):,.2f}" if result.get('trading_costs') else ""
                             await _send_critical_message(
                                 f"{emoji} **{'TRAILING ' if 'trailing' in reason else ''}STOP LOSS HIT** — {pos['ticker']}\n"
                                 f"Closed at \u20b9{current:,.2f}\n"
-                                f"P&L: \u20b9{result.get('pnl', 0):,.2f} ({result.get('pnl_percent', 0):+.1f}%)"
+                                f"Gross P&L: \u20b9{result.get('pnl', 0):,.2f} ({result.get('pnl_percent', 0):+.1f}%)\n"
+                                f"Net P&L: \u20b9{result.get('net_pnl', 0):,.2f} ({result.get('net_pnl_percent', 0):+.1f}%)"
+                                f"{costs_line}"
                             )
 
                     elif pos.get("target_hit"):
@@ -140,10 +143,13 @@ async def _monitor_positions():
                         if result.get("success"):
                             _cleanup_trade_lock(trade_id)
                             log.info(f"Auto-closed {pos['ticker']} at target")
+                            costs_line = f"\nCosts: \u20b9{result.get('trading_costs', 0):,.2f}" if result.get('trading_costs') else ""
                             await _send_critical_message(
                                 f"\U0001f389 **TARGET HIT** — {pos['ticker']}\n"
                                 f"Closed at \u20b9{current:,.2f}\n"
-                                f"P&L: \u20b9{result.get('pnl', 0):,.2f} ({result.get('pnl_percent', 0):+.1f}%)"
+                                f"Gross P&L: \u20b9{result.get('pnl', 0):,.2f} ({result.get('pnl_percent', 0):+.1f}%)\n"
+                                f"Net P&L: \u20b9{result.get('net_pnl', 0):,.2f} ({result.get('net_pnl_percent', 0):+.1f}%)"
+                                f"{costs_line}"
                             )
 
         except asyncio.CancelledError:
@@ -209,9 +215,15 @@ async def help_handler(client: Client, message: Message):
         "**/portfolio** - View paper trading portfolio\n\n"
         "**/close TRADE_ID** - Close a paper trade\n"
         "  _Example: /close 5_\n\n"
-        "**/performance** - Trading performance stats\n\n"
+        "**/performance** - Trading performance stats\n"
+        "**/stats** - Detailed analytics (win/loss, streaks, drawdown)\n"
+        "**/sectors** - Sector momentum + sector P&L\n\n"
+        "**/watch TICKER** - Add to watchlist (optional: above:price below:price notes)\n"
+        "**/unwatch TICKER** - Remove from watchlist\n"
+        "**/watchlist** - View watchlist with prices & alerts\n\n"
         "**/macro** - Macro-economic data\n\n"
         "**/indicators** - India VIX, FII/DII flows\n\n"
+        "**/backtest TICKER [1y|2y]** - Backtest strategy on historical data\n\n"
         "**/export** - Download trade history as CSV\n\n"
         "**/status** - System status (Angel One, market, scheduler)\n\n"
         "**/testbrief** - Trigger morning briefing now (testing)\n\n"
@@ -246,8 +258,13 @@ async def status_handler(client: Client, message: Message):
 
     mkt = market_status()
 
+    from trading.trade_bridge import get_execution_mode
+    trade_mode = get_execution_mode()
+    mode_emoji = "\U0001f4b5" if trade_mode == "LIVE" else "\U0001f4dd"
+
     lines = [
         "\U0001f4ca **System Status**\n",
+        f"**Trading Mode:** {mode_emoji} {trade_mode}",
         f"**Market:** {mkt}",
         f"**Angel One:** {angel_emoji} {angel_status}",
         f"**Price source:** {'Angel One (real-time)' if angel_connected() else 'yfinance (delayed)'}",
@@ -603,13 +620,16 @@ async def close_handler(client: Client, message: Message):
 
             _cleanup_trade_lock(trade_id)
             if result.get("success"):
-                pnl = result.get("pnl", 0)
-                emoji = "\U0001f7e2" if pnl > 0 else "\U0001f534"
+                net_pnl = result.get("net_pnl", 0)
+                emoji = "\U0001f7e2" if net_pnl > 0 else "\U0001f534"
+                costs_line = f"\nCosts: \u20b9{result.get('trading_costs', 0):,.2f}" if result.get('trading_costs') else ""
                 await message.reply_text(
                     f"{emoji} **Trade #{trade_id} closed**\n"
                     f"{result['ticker']} ({result['direction']})\n"
                     f"Entry: \u20b9{result['entry_price']:,.2f} \u2192 Exit: \u20b9{result['exit_price']:,.2f}\n"
-                    f"P&L: \u20b9{pnl:,.2f} ({result.get('pnl_percent', 0):+.1f}%)"
+                    f"Gross P&L: \u20b9{result.get('pnl', 0):,.2f} ({result.get('pnl_percent', 0):+.1f}%)\n"
+                    f"Net P&L: \u20b9{net_pnl:,.2f} ({result.get('net_pnl_percent', 0):+.1f}%)"
+                    f"{costs_line}"
                 )
             else:
                 await message.reply_text(f"\u274c {result.get('error', 'Failed to close trade')}")
@@ -648,6 +668,114 @@ async def performance_handler(client: Client, message: Message):
         await _send_safe(message, msg)
     except Exception as e:
         await message.reply_text(f"\u274c Performance error: {str(e)[:200]}")
+
+
+@app.on_message(filters.command("stats") & filters.private)
+async def stats_handler(client: Client, message: Message):
+    if not is_authorized(message):
+        return
+    try:
+        from memory.db import get_trade_stats, get_daily_performance_history
+
+        loop = asyncio.get_running_loop()
+        stats = await loop.run_in_executor(_executor, get_trade_stats)
+        history = await loop.run_in_executor(_executor, get_daily_performance_history, 14)
+
+        if stats.get("total", 0) == 0:
+            await message.reply_text("📊 No closed trades yet — stats will appear after your first trade closes.")
+            return
+
+        msg = "📊 **Detailed Trading Stats**\n\n"
+
+        # Core metrics
+        msg += f"**Trades:** {stats['total']} ({stats['wins']}W / {stats['losses']}L)\n"
+        msg += f"**Win Rate:** {stats['win_rate']}%\n"
+        pnl_emoji = "🟢" if stats['total_pnl'] >= 0 else "🔴"
+        msg += f"**Total P&L:** {pnl_emoji} ₹{stats['total_pnl']:,.2f}\n"
+        msg += f"**Avg P&L/Trade:** ₹{stats['avg_pnl']:,.2f} ({stats['avg_pnl_pct']:+.2f}%)\n\n"
+
+        # Win/loss analysis
+        msg += "**Win/Loss Analysis:**\n"
+        msg += f"  Avg Win: ₹{stats['avg_win']:,.2f}\n"
+        msg += f"  Avg Loss: ₹{stats['avg_loss']:,.2f}\n"
+        pf = stats.get('profit_factor', 0)
+        pf_str = f"{pf:.2f}" if pf != float("inf") else "∞"
+        msg += f"  Profit Factor: {pf_str}\n\n"
+
+        # Risk metrics
+        msg += "**Risk Metrics:**\n"
+        msg += f"  Max Drawdown: ₹{stats['max_drawdown']:,.2f}\n"
+        msg += f"  Best Trade: ₹{stats['best_pnl']:,.2f} ({stats['best_pnl_pct']:+.2f}%)\n"
+        msg += f"  Worst Trade: ₹{stats['worst_pnl']:,.2f} ({stats['worst_pnl_pct']:+.2f}%)\n\n"
+
+        # Streaks
+        msg += "**Streaks:**\n"
+        msg += f"  🔥 Best Win Streak: {stats['max_win_streak']}\n"
+        msg += f"  ❄️ Worst Loss Streak: {stats['max_loss_streak']}\n"
+
+        # Daily P&L history (last 7 days with data)
+        if history:
+            msg += "\n**Recent Daily P&L:**\n"
+            for day in history[:7]:
+                d = day["date"]
+                pnl = day.get("daily_pnl", 0)
+                emoji = "🟢" if pnl >= 0 else "🔴"
+                msg += f"  {d}: {emoji} ₹{pnl:,.2f}\n"
+
+        await _send_safe(message, msg)
+    except Exception as e:
+        await message.reply_text(f"❌ Stats error: {str(e)[:200]}")
+
+
+@app.on_message(filters.command("sectors") & filters.private)
+async def sectors_handler(client: Client, message: Message):
+    if not is_authorized(message):
+        return
+    try:
+        status_msg = await message.reply_text("📊 Scanning sector momentum (sampling 5 stocks per sector)...")
+
+        loop = asyncio.get_running_loop()
+
+        # Fetch sector momentum and sector P&L in parallel
+        from agents.evening_scanner import _get_sector_momentum
+        from memory.db import get_sector_pnl
+
+        momentum_task = loop.run_in_executor(_executor, _get_sector_momentum)
+        pnl_task = loop.run_in_executor(_executor, get_sector_pnl)
+        momentum, sector_pnl = await asyncio.gather(momentum_task, pnl_task)
+
+        try:
+            await status_msg.delete()
+        except Exception:
+            pass
+
+        msg = "📊 **Sector Analysis**\n\n"
+
+        # Sector momentum
+        if momentum:
+            msg += "**5-Day Momentum (strongest → weakest):**\n"
+            for sector, data in momentum.items():
+                change = data["avg_change_5d"]
+                emoji = "🟢" if change > 0 else "🔴" if change < 0 else "⚪"
+                msg += f"  {emoji} **{sector}**: {change:+.2f}%"
+                msg += f" (range: {data['weakest']:+.1f}% to {data['strongest']:+.1f}%)\n"
+        else:
+            msg += "Sector momentum data unavailable.\n"
+
+        # Sector P&L from trades
+        if sector_pnl:
+            msg += "\n**Your Sector P&L (from closed trades):**\n"
+            for sector, data in sector_pnl.items():
+                pnl = data["pnl"]
+                emoji = "🟢" if pnl > 0 else "🔴"
+                msg += f"  {emoji} **{sector}**: ₹{pnl:,.2f}"
+                msg += f" ({data['trades']} trades, {data['win_rate']}% WR)\n"
+        else:
+            msg += "\nNo closed trades yet for sector P&L.\n"
+
+        await _send_safe(message, msg)
+    except Exception as e:
+        await message.reply_text(f"❌ Sector analysis error: {str(e)[:200]}")
 
 
 @app.on_message(filters.command("macro") & filters.private)
@@ -782,6 +910,187 @@ async def export_handler(client: Client, message: Message):
     except Exception as e:
         log.error(f"Export failed: {e}")
         await message.reply_text(f"\u274c Export failed: {str(e)[:200]}")
+
+
+@app.on_message(filters.command("backtest") & filters.private)
+async def backtest_handler(client: Client, message: Message):
+    """Run backtest on a stock. Usage: /backtest RELIANCE [1y|2y]"""
+    if not is_authorized(message):
+        return
+    parts = message.text.strip().split()
+    if len(parts) < 2:
+        await message.reply_text("Usage: `/backtest RELIANCE [1y|2y]`")
+        return
+
+    ticker = parts[1].upper()
+    if "." not in ticker:
+        ticker += ".NS"
+    period = parts[2] if len(parts) > 2 else "1y"
+
+    await message.reply_text(f"\u23f3 Running backtest on **{ticker}** ({period})...")
+
+    try:
+        from trading.backtest import run_backtest
+        loop = asyncio.get_running_loop()
+        result = await loop.run_in_executor(_executor, lambda: run_backtest(ticker, period))
+
+        if result.get("error"):
+            await message.reply_text(f"\u274c {result['error']}")
+            return
+
+        if result["total_trades"] == 0:
+            await message.reply_text(f"\u26a0\ufe0f No trades generated for {ticker} in {period}")
+            return
+
+        ret_emoji = "\U0001f7e2" if result["total_return_pct"] > 0 else "\U0001f534"
+        msg = (
+            f"\U0001f4ca **Backtest: {ticker}** ({period})\n\n"
+            f"{ret_emoji} Return: {result['total_return_pct']:+.1f}%\n"
+            f"Capital: \u20b9{result['initial_capital']:,.0f} \u2192 \u20b9{result['final_capital']:,.0f}\n\n"
+            f"**Trades:** {result['total_trades']} (W:{result['wins']} / L:{result['losses']})\n"
+            f"**Win Rate:** {result['win_rate']}%\n"
+            f"**Profit Factor:** {result['profit_factor']}\n"
+            f"**Max Drawdown:** {result['max_drawdown_pct']:.1f}%\n\n"
+            f"**Avg Win:** \u20b9{result['avg_win']:,.2f}\n"
+            f"**Avg Loss:** \u20b9{result['avg_loss']:,.2f}\n"
+            f"**Total Costs:** \u20b9{result['total_costs']:,.2f}\n"
+        )
+
+        # Show last 5 trades
+        recent = result.get("trades", [])[-5:]
+        if recent:
+            msg += "\n**Recent Trades:**\n"
+            for t in recent:
+                pnl_e = "\U0001f7e2" if t["net_pnl"] > 0 else "\U0001f534"
+                msg += f"  {pnl_e} {t['entry_date']}: \u20b9{t['entry']} \u2192 \u20b9{t['exit']} ({t['reason']}) Net: \u20b9{t['net_pnl']:+,.2f}\n"
+
+        await message.reply_text(msg)
+    except Exception as e:
+        log.error(f"Backtest failed: {e}")
+        await message.reply_text(f"\u274c Backtest failed: {str(e)[:200]}")
+
+
+@app.on_message(filters.command("watch") & filters.private)
+async def watch_handler(client: Client, message: Message):
+    """Add a stock to watchlist. Usage: /watch RELIANCE [notes] [above:2800] [below:2400]"""
+    if not is_authorized(message):
+        return
+    parts = message.text.strip().split(None, 1)
+    if len(parts) < 2:
+        await message.reply_text("Usage: `/watch RELIANCE [notes] [above:2800] [below:2400]`")
+        return
+
+    args = parts[1].strip()
+    tokens = args.split()
+    ticker = tokens[0].upper()
+    if "." not in ticker:
+        ticker += ".NS"
+
+    notes = None
+    alert_above = None
+    alert_below = None
+    note_parts = []
+    for t in tokens[1:]:
+        if t.lower().startswith("above:"):
+            try:
+                alert_above = float(t.split(":")[1])
+            except ValueError:
+                pass
+        elif t.lower().startswith("below:"):
+            try:
+                alert_below = float(t.split(":")[1])
+            except ValueError:
+                pass
+        else:
+            note_parts.append(t)
+    if note_parts:
+        notes = " ".join(note_parts)
+
+    from memory.db import add_to_watchlist
+    loop = asyncio.get_running_loop()
+    wid = await loop.run_in_executor(
+        _executor, lambda: add_to_watchlist(ticker, notes, alert_above, alert_below)
+    )
+    if wid:
+        alert_info = ""
+        if alert_above:
+            alert_info += f"\nAlert above: \u20b9{alert_above:,.2f}"
+        if alert_below:
+            alert_info += f"\nAlert below: \u20b9{alert_below:,.2f}"
+        await message.reply_text(f"\u2705 **{ticker}** added to watchlist{alert_info}")
+    else:
+        await message.reply_text(f"\u274c Failed to add {ticker} to watchlist")
+
+
+@app.on_message(filters.command("unwatch") & filters.private)
+async def unwatch_handler(client: Client, message: Message):
+    """Remove a stock from watchlist."""
+    if not is_authorized(message):
+        return
+    parts = message.text.strip().split()
+    if len(parts) < 2:
+        await message.reply_text("Usage: `/unwatch RELIANCE`")
+        return
+
+    ticker = parts[1].upper()
+    if "." not in ticker:
+        ticker += ".NS"
+
+    from memory.db import remove_from_watchlist
+    loop = asyncio.get_running_loop()
+    removed = await loop.run_in_executor(_executor, remove_from_watchlist, ticker)
+    if removed:
+        await message.reply_text(f"\u2705 **{ticker}** removed from watchlist")
+    else:
+        await message.reply_text(f"\u26a0\ufe0f {ticker} not found in watchlist")
+
+
+@app.on_message(filters.command("watchlist") & filters.private)
+async def watchlist_handler(client: Client, message: Message):
+    """Show all watched stocks with current prices."""
+    if not is_authorized(message):
+        return
+
+    from memory.db import get_watchlist
+    loop = asyncio.get_running_loop()
+    items = await loop.run_in_executor(_executor, get_watchlist)
+
+    if not items:
+        await message.reply_text("Watchlist is empty. Use `/watch RELIANCE` to add stocks.")
+        return
+
+    await message.reply_text(f"\u23f3 Fetching prices for {len(items)} watchlist stocks...")
+
+    # Fetch prices in parallel
+    import concurrent.futures
+    price_map = {}
+    tickers = [w["ticker"] for w in items]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, len(tickers))) as pool:
+        futures = {pool.submit(_get_current_price, t): t for t in tickers}
+        for future in concurrent.futures.as_completed(futures):
+            t = futures[future]
+            try:
+                price_map[t] = future.result(timeout=20)
+            except Exception:
+                price_map[t] = (None, "")
+
+    msg = "\U0001f4cb **Watchlist**\n\n"
+    for w in items:
+        price, src = price_map.get(w["ticker"], (None, ""))
+        src_tag = " \u26a1" if src == "angel_one" else ""
+        price_str = f"\u20b9{price:,.2f}{src_tag}" if price else "N/A"
+        msg += f"**{w['ticker']}** — {price_str}\n"
+        if w.get("notes"):
+            msg += f"  Note: {w['notes']}\n"
+        if w.get("alert_above"):
+            hit = " \u2757" if price and price >= w["alert_above"] else ""
+            msg += f"  Alert above: \u20b9{w['alert_above']:,.2f}{hit}\n"
+        if w.get("alert_below"):
+            hit = " \u2757" if price and price <= w["alert_below"] else ""
+            msg += f"  Alert below: \u20b9{w['alert_below']:,.2f}{hit}\n"
+        msg += "\n"
+
+    await message.reply_text(msg)
 
 
 @app.on_message(filters.private & filters.text)

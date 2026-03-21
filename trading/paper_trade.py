@@ -5,10 +5,77 @@ Uses Angel One real-time LTP as primary price source, yfinance as fallback.
 """
 from data.fetcher import fetch_live_price
 from memory.db import save_trade, update_trade, get_open_trades, get_closed_trades, get_performance_summary
-from config import DEFAULT_CAPITAL
+from config import (
+    DEFAULT_CAPITAL, SLIPPAGE_PCT, BROKERAGE_PCT, STT_PCT, OTHER_CHARGES_PCT,
+)
 from utils.logger import get_logger
 
 log = get_logger(__name__)
+
+
+def calculate_trade_costs(entry_price: float, exit_price: float, quantity: int,
+                          direction: str = "BUY") -> dict:
+    """
+    Calculate realistic trading costs for Indian markets (delivery trades).
+
+    Costs per side:
+    - Slippage: ~0.1% (market impact, bid-ask spread)
+    - Brokerage: ~0.03% (discount broker like Zerodha/Angel One)
+    - STT: 0.1% on sell side only (delivery)
+    - Other: ~0.02% (exchange txn + SEBI + stamp duty)
+
+    Returns dict with cost breakdown and net P&L after costs.
+    """
+    if quantity <= 0 or entry_price <= 0 or exit_price <= 0:
+        return {"total_costs": 0.0, "net_pnl": 0.0, "cost_breakdown": {}}
+
+    entry_value = entry_price * quantity
+    exit_value = exit_price * quantity
+
+    # Slippage on both sides
+    slippage_entry = entry_value * SLIPPAGE_PCT
+    slippage_exit = exit_value * SLIPPAGE_PCT
+
+    # Brokerage on both sides
+    brokerage_entry = entry_value * BROKERAGE_PCT
+    brokerage_exit = exit_value * BROKERAGE_PCT
+
+    # STT on sell side only (for delivery)
+    if direction == "BUY":
+        stt = exit_value * STT_PCT  # Sell at exit
+    else:
+        stt = entry_value * STT_PCT  # Sell at entry (short)
+
+    # Other charges on both sides
+    other_entry = entry_value * OTHER_CHARGES_PCT
+    other_exit = exit_value * OTHER_CHARGES_PCT
+
+    total_costs = round(
+        slippage_entry + slippage_exit +
+        brokerage_entry + brokerage_exit +
+        stt + other_entry + other_exit, 2
+    )
+
+    # Gross P&L
+    if direction == "BUY":
+        gross_pnl = (exit_price - entry_price) * quantity
+    else:
+        gross_pnl = (entry_price - exit_price) * quantity
+
+    net_pnl = round(gross_pnl - total_costs, 2)
+
+    return {
+        "gross_pnl": round(gross_pnl, 2),
+        "total_costs": total_costs,
+        "net_pnl": net_pnl,
+        "cost_pct": round((total_costs / entry_value) * 100, 3),
+        "cost_breakdown": {
+            "slippage": round(slippage_entry + slippage_exit, 2),
+            "brokerage": round(brokerage_entry + brokerage_exit, 2),
+            "stt": round(stt, 2),
+            "other_charges": round(other_entry + other_exit, 2),
+        },
+    }
 
 
 def _get_current_price(ticker: str, timeout: int = 15) -> tuple[float | None, str]:
@@ -108,20 +175,18 @@ def close_position(trade_id: int, exit_price: float = None, reason: str = "manua
 
         success = update_trade(trade_id, exit_price, reason)
         if success:
-            # Calculate PnL for display
             quantity = trade.get("quantity", 0)
             entry = trade.get("entry_price", 0)
-            if quantity > 0 and entry > 0:
-                if trade["direction"] == "BUY":
-                    pnl = (exit_price - entry) * quantity
-                else:
-                    pnl = (entry - exit_price) * quantity
-                pnl_pct = (pnl / (entry * quantity)) * 100
-            else:
-                pnl = 0.0
-                pnl_pct = 0.0
 
-            log.info(f"Paper trade #{trade_id} closed: PnL = {pnl:.2f} ({pnl_pct:.2f}%)")
+            # Calculate costs and net P&L
+            costs = calculate_trade_costs(entry, exit_price, quantity, trade["direction"])
+            gross_pnl = costs.get("gross_pnl", 0.0)
+            net_pnl = costs.get("net_pnl", 0.0)
+            total_costs = costs.get("total_costs", 0.0)
+            investment = entry * quantity if entry and quantity else 1
+            net_pnl_pct = round((net_pnl / investment) * 100, 2) if investment > 0 else 0.0
+
+            log.info(f"Paper trade #{trade_id} closed: Gross={gross_pnl:.2f}, Costs={total_costs:.2f}, Net={net_pnl:.2f} ({net_pnl_pct:.2f}%)")
             return {
                 "success": True,
                 "trade_id": trade_id,
@@ -130,8 +195,12 @@ def close_position(trade_id: int, exit_price: float = None, reason: str = "manua
                 "entry_price": entry,
                 "exit_price": exit_price,
                 "quantity": quantity,
-                "pnl": round(pnl, 2),
-                "pnl_percent": round(pnl_pct, 2),
+                "pnl": gross_pnl,
+                "net_pnl": net_pnl,
+                "pnl_percent": round((gross_pnl / investment) * 100, 2) if investment > 0 else 0.0,
+                "net_pnl_percent": net_pnl_pct,
+                "trading_costs": total_costs,
+                "cost_breakdown": costs.get("cost_breakdown", {}),
                 "reason": reason,
             }
         return {"success": False, "error": "Failed to update trade in database"}
@@ -195,15 +264,19 @@ def get_portfolio_summary() -> dict:
             }
 
             if current_price is not None and current_price > 0 and quantity > 0 and entry > 0:
-                if trade["direction"] == "BUY":
-                    unrealized = (current_price - entry) * quantity
-                else:
-                    unrealized = (entry - current_price) * quantity
-                position["unrealized_pnl"] = round(unrealized, 2)
+                costs = calculate_trade_costs(entry, current_price, quantity, trade["direction"])
+                unrealized_gross = costs["gross_pnl"]
+                unrealized_net = costs["net_pnl"]
+                position["unrealized_pnl"] = round(unrealized_gross, 2)
+                position["unrealized_net_pnl"] = round(unrealized_net, 2)
+                position["estimated_costs"] = costs["total_costs"]
                 position["unrealized_pnl_percent"] = round(
-                    (unrealized / invested) * 100, 2
+                    (unrealized_gross / invested) * 100, 2
                 ) if invested > 0 else 0.0
-                portfolio["total_unrealized_pnl"] += unrealized
+                position["unrealized_net_pnl_percent"] = round(
+                    (unrealized_net / invested) * 100, 2
+                ) if invested > 0 else 0.0
+                portfolio["total_unrealized_pnl"] += unrealized_net
 
                 # Check if stop loss or target hit
                 sl = trade.get("stop_loss")

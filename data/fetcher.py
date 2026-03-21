@@ -397,6 +397,28 @@ def fetch_technical_indicators(ticker: str) -> dict | None:
         low_min = float(low.min())
         data_days = num_days
 
+        # --- Weekly timeframe (resample daily to weekly) ---
+        weekly_trend = "N/A"
+        weekly_rsi = None
+        weekly_macd_bullish = None
+        try:
+            if num_days >= 60:
+                weekly_close = close.resample("W").last().dropna()
+                if len(weekly_close) >= 14:
+                    w_rsi = _calculate_rsi(weekly_close)
+                    weekly_rsi = _safe_series_last(w_rsi)
+                if len(weekly_close) >= 26:
+                    w_ema20 = weekly_close.ewm(span=20, adjust=False).mean()
+                    w_ema20_val = _safe_series_last(w_ema20)
+                    w_price = float(weekly_close.iloc[-1])
+                    if w_ema20_val is not None:
+                        weekly_trend = "BULLISH" if w_price > w_ema20_val else "BEARISH"
+                    w_macd = _calculate_macd(weekly_close)
+                    w_hist = _safe_series_last(w_macd["histogram"])
+                    weekly_macd_bullish = w_hist is not None and w_hist > 0
+        except Exception:
+            pass
+
         result = {
             "current_price": round(current_price, 2),
             "ma20": _safe_series_last(ma20),
@@ -427,6 +449,10 @@ def fetch_technical_indicators(ticker: str) -> dict | None:
             "low_period": round(low_min, 2),
             "period_days": data_days,
             "pct_from_period_high": round(((current_price / high_max) - 1) * 100, 2) if high_max > 0 else None,
+            # Weekly timeframe
+            "weekly_trend": weekly_trend,
+            "weekly_rsi": weekly_rsi,
+            "weekly_macd_bullish": weekly_macd_bullish,
         }
         return result
     except Exception as e:

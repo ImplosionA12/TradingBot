@@ -227,7 +227,7 @@ async def run_full_analysis(ticker: str, auto_trade: bool = True) -> dict:
 async def _auto_open_trade(analysis: dict) -> dict:
     """Auto-open a paper trade based on analysis results."""
     try:
-        from trading.paper_trade import open_position
+        from trading.trade_bridge import execute_trade
         from trading.risk_manager import calculate_position_size
 
         entry = analysis.get("entry_price")
@@ -267,12 +267,14 @@ async def _auto_open_trade(analysis: dict) -> dict:
             return {"opened": False, "reason": "Position size too small"}
 
         result = await loop.run_in_executor(
-            _executor, open_position,
-            analysis["ticker"], signal, entry, sl, target or 0, qty)
+            _executor, lambda: execute_trade(
+                analysis["ticker"], signal, entry, sl, target or 0, qty,
+                auto_confirmed=True))
 
         if result.get("success"):
-            log.info(f"Auto-opened trade: {signal} {qty}x {analysis['ticker']} @ {entry}")
-            return {"opened": True, "trade_id": result["trade_id"], "quantity": qty}
+            mode = result.get("mode", "PAPER")
+            log.info(f"[{mode}] Auto-opened trade: {signal} {qty}x {analysis['ticker']} @ {entry}")
+            return {"opened": True, "trade_id": result.get("trade_id"), "quantity": qty, "mode": mode}
         return {"opened": False, "reason": result.get("error", "Unknown")}
 
     except Exception as e:

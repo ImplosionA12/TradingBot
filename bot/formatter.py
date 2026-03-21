@@ -232,6 +232,10 @@ def format_portfolio(portfolio: dict) -> str:
                 src_tag = " \u26a1" if src == "angel_one" else " \u231b" if src else ""
                 msg += f"  Entry: {_format_price(pos.get('entry_price'))} | Now: {_format_price(pos.get('current_price'))}{src_tag}\n"
                 msg += f"  P&L: {pnl_str}\n"
+                net_pnl = pos.get("unrealized_net_pnl")
+                if net_pnl is not None and pos.get("estimated_costs"):
+                    net_pct = pos.get("unrealized_net_pnl_percent", 0)
+                    msg += f"  Net (after costs): {_format_price(net_pnl)} ({net_pct:+.1f}%)\n"
                 trailing = pos.get("trailing_sl")
                 sl_display = _format_price(pos.get('stop_loss'))
                 if trailing and trailing != pos.get('stop_loss'):

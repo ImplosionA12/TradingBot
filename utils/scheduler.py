@@ -518,6 +518,24 @@ async def run_closing_briefing():
         msg = _format_closing_briefing(position_recommendations, today_pnl, today_pnl_pct, week_wins, week_total)
         await _send_telegram(msg)
 
+        # Auto-save daily performance snapshot
+        try:
+            from memory.db import save_daily_performance
+            starting = portfolio.get("starting_capital", 0)
+            ending = portfolio.get("total_equity", starting)
+            today_closed = len([p for p in portfolio.get("open_positions", []) if p.get("target_hit") or p.get("stop_hit")])
+            save_daily_performance(
+                starting_capital=starting,
+                ending_capital=ending,
+                trades_opened=0,
+                trades_closed=today_closed,
+                win_count=week_wins,
+                loss_count=max(0, week_total - week_wins),
+            )
+            log.info("Daily performance snapshot saved at market close")
+        except Exception as e:
+            log.warning(f"Failed to save daily performance: {e}")
+
         # Check if the next weekday is a holiday — send alert
         # (e.g., Friday closing: check Monday; Thursday closing: check Friday)
         next_day = today + timedelta(days=1)

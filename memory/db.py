@@ -75,6 +75,17 @@ class Performance(Base):
     loss_count = Column(Integer, default=0)
 
 
+class Watchlist(Base):
+    __tablename__ = "watchlist"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    ticker = Column(String(20), nullable=False, unique=True, index=True)
+    added_date = Column(DateTime, default=_now_ist)
+    notes = Column(String(200))
+    alert_above = Column(Float)   # Alert when price goes above
+    alert_below = Column(Float)   # Alert when price drops below
+
+
 # Use absolute path for database to avoid CWD-dependent behavior
 _db_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), DB_PATH)
 engine = create_engine(
@@ -451,3 +462,239 @@ def save_daily_performance(starting_capital: float, ending_capital: float,
                 log.info(f"Saved daily performance: PnL = {daily_pnl:.2f}")
     except Exception as e:
         log.error(f"Failed to save daily performance: {e}")
+
+
+def get_daily_performance_history(days: int = 30) -> list[dict]:
+    """Get daily performance snapshots, most recent first."""
+    try:
+        with get_session() as session:
+            rows = (
+                session.query(Performance)
+                .order_by(Performance.date.desc())
+                .limit(days)
+                .all()
+            )
+            return [{
+                "date": row.date.isoformat() if row.date else None,
+                "starting_capital": row.starting_capital,
+                "ending_capital": row.ending_capital,
+                "daily_pnl": row.daily_pnl,
+                "daily_pnl_percent": row.daily_pnl_percent,
+                "trades_opened": row.trades_opened,
+                "trades_closed": row.trades_closed,
+                "win_count": row.win_count,
+                "loss_count": row.loss_count,
+            } for row in rows]
+    except Exception as e:
+        log.error(f"Failed to get performance history: {e}")
+        return []
+
+
+def get_trade_stats() -> dict:
+    """Get detailed trade statistics for analytics."""
+    try:
+        with get_session() as session:
+            closed = session.query(Trade).filter(Trade.status == "CLOSED").all()
+            if not closed:
+                return {"total": 0}
+
+            trades_with_pnl = [t for t in closed if t.pnl is not None]
+            if not trades_with_pnl:
+                return {"total": len(closed), "with_pnl": 0}
+
+            wins = [t for t in trades_with_pnl if t.pnl > 0]
+            losses = [t for t in trades_with_pnl if t.pnl <= 0]
+            pnls = [t.pnl for t in trades_with_pnl]
+            pnl_pcts = [t.pnl_percent for t in trades_with_pnl if t.pnl_percent is not None]
+
+            # Streak calculation
+            streak = 0
+            current_streak_type = None
+            max_win_streak = 0
+            max_loss_streak = 0
+            sorted_trades = sorted(trades_with_pnl, key=lambda t: t.exit_date or t.entry_date)
+            for t in sorted_trades:
+                is_win = t.pnl > 0
+                if current_streak_type == is_win:
+                    streak += 1
+                else:
+                    streak = 1
+                    current_streak_type = is_win
+                if is_win:
+                    max_win_streak = max(max_win_streak, streak)
+                else:
+                    max_loss_streak = max(max_loss_streak, streak)
+
+            # Max drawdown from cumulative P&L
+            cumulative = 0
+            peak = 0
+            max_drawdown = 0
+            for t in sorted_trades:
+                cumulative += t.pnl
+                peak = max(peak, cumulative)
+                drawdown = peak - cumulative
+                max_drawdown = max(max_drawdown, drawdown)
+
+            # Average win vs average loss
+            avg_win = sum(t.pnl for t in wins) / len(wins) if wins else 0
+            avg_loss = sum(t.pnl for t in losses) / len(losses) if losses else 0
+
+            return {
+                "total": len(trades_with_pnl),
+                "wins": len(wins),
+                "losses": len(losses),
+                "win_rate": round(len(wins) / len(trades_with_pnl) * 100, 1),
+                "total_pnl": round(sum(pnls), 2),
+                "avg_pnl": round(sum(pnls) / len(pnls), 2),
+                "avg_pnl_pct": round(sum(pnl_pcts) / len(pnl_pcts), 2) if pnl_pcts else 0,
+                "avg_win": round(avg_win, 2),
+                "avg_loss": round(avg_loss, 2),
+                "profit_factor": round(abs(avg_win / avg_loss), 2) if avg_loss != 0 else float("inf"),
+                "max_win_streak": max_win_streak,
+                "max_loss_streak": max_loss_streak,
+                "max_drawdown": round(max_drawdown, 2),
+                "best_pnl": round(max(pnls), 2),
+                "worst_pnl": round(min(pnls), 2),
+                "best_pnl_pct": round(max(pnl_pcts), 2) if pnl_pcts else 0,
+                "worst_pnl_pct": round(min(pnl_pcts), 2) if pnl_pcts else 0,
+            }
+    except Exception as e:
+        log.error(f"Failed to get trade stats: {e}")
+        return {"error": str(e)}
+
+
+def get_sector_pnl() -> dict[str, dict]:
+    """Get P&L breakdown by sector from closed trades."""
+    try:
+        from data.stock_lists import SECTOR_MAP
+
+        # Build reverse map: ticker -> sector
+        ticker_to_sector = {}
+        for sector, tickers in SECTOR_MAP.items():
+            for t in tickers:
+                ticker_to_sector[t] = sector
+
+        with get_session() as session:
+            closed = session.query(Trade).filter(Trade.status == "CLOSED").all()
+            trades_with_pnl = [t for t in closed if t.pnl is not None]
+
+            sector_stats = {}
+            for t in trades_with_pnl:
+                sector = ticker_to_sector.get(t.ticker, "Other")
+                if sector not in sector_stats:
+                    sector_stats[sector] = {"trades": 0, "wins": 0, "pnl": 0.0}
+                sector_stats[sector]["trades"] += 1
+                sector_stats[sector]["pnl"] += t.pnl
+                if t.pnl > 0:
+                    sector_stats[sector]["wins"] += 1
+
+            # Calculate win rates and round
+            for s in sector_stats:
+                total = sector_stats[s]["trades"]
+                sector_stats[s]["pnl"] = round(sector_stats[s]["pnl"], 2)
+                sector_stats[s]["win_rate"] = round(sector_stats[s]["wins"] / total * 100, 1) if total else 0
+
+            return dict(sorted(sector_stats.items(), key=lambda x: x[1]["pnl"], reverse=True))
+    except Exception as e:
+        log.error(f"Failed to get sector P&L: {e}")
+        return {}
+
+
+# --- Watchlist functions ---
+
+def add_to_watchlist(ticker: str, notes: str = None,
+                     alert_above: float = None, alert_below: float = None) -> int | None:
+    """Add a stock to the watchlist. Returns watchlist entry ID or None if duplicate."""
+    try:
+        ticker = ticker.upper().strip()
+        if not ticker:
+            return None
+        with get_session() as session:
+            existing = session.query(Watchlist).filter(Watchlist.ticker == ticker).first()
+            if existing:
+                # Update notes/alerts if provided
+                if notes is not None:
+                    existing.notes = notes
+                if alert_above is not None:
+                    existing.alert_above = alert_above
+                if alert_below is not None:
+                    existing.alert_below = alert_below
+                session.flush()
+                return existing.id
+            entry = Watchlist(
+                ticker=ticker, notes=notes,
+                alert_above=alert_above, alert_below=alert_below,
+            )
+            session.add(entry)
+            session.flush()
+            log.info(f"Added {ticker} to watchlist (ID: {entry.id})")
+            return entry.id
+    except Exception as e:
+        log.error(f"Failed to add {ticker} to watchlist: {e}")
+        return None
+
+
+def remove_from_watchlist(ticker: str) -> bool:
+    """Remove a stock from the watchlist."""
+    try:
+        ticker = ticker.upper().strip()
+        with get_session() as session:
+            entry = session.query(Watchlist).filter(Watchlist.ticker == ticker).first()
+            if not entry:
+                return False
+            session.delete(entry)
+            log.info(f"Removed {ticker} from watchlist")
+            return True
+    except Exception as e:
+        log.error(f"Failed to remove {ticker} from watchlist: {e}")
+        return False
+
+
+def get_watchlist() -> list[dict]:
+    """Get all watchlist entries."""
+    try:
+        with get_session() as session:
+            entries = session.query(Watchlist).order_by(Watchlist.added_date.desc()).all()
+            return [
+                {
+                    "id": e.id,
+                    "ticker": e.ticker,
+                    "added_date": e.added_date.isoformat() if e.added_date else None,
+                    "notes": e.notes,
+                    "alert_above": e.alert_above,
+                    "alert_below": e.alert_below,
+                }
+                for e in entries
+            ]
+    except Exception as e:
+        log.error(f"Failed to get watchlist: {e}")
+        return []
+
+
+def get_watchlist_alerts(prices: dict[str, float]) -> list[dict]:
+    """
+    Check watchlist price alerts. Takes dict of ticker -> current_price.
+    Returns list of triggered alerts.
+    """
+    try:
+        alerts = []
+        with get_session() as session:
+            entries = session.query(Watchlist).all()
+            for e in entries:
+                price = prices.get(e.ticker)
+                if price is None:
+                    continue
+                if e.alert_above and price >= e.alert_above:
+                    alerts.append({
+                        "ticker": e.ticker, "type": "ABOVE",
+                        "threshold": e.alert_above, "price": price,
+                    })
+                if e.alert_below and price <= e.alert_below:
+                    alerts.append({
+                        "ticker": e.ticker, "type": "BELOW",
+                        "threshold": e.alert_below, "price": price,
+                    })
+        return alerts
+    except Exception as e:
+        log.error(f"Failed to check watchlist alerts: {e}")
+        return []

@@ -12,10 +12,12 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from unittest.mock import patch
 from memory.db import (
-    Base, Trade, Analysis, Performance,
+    Base, Trade, Analysis, Performance, Watchlist,
     save_trade, update_trade, get_open_trades, get_closed_trades,
     update_trailing_sl, save_analysis, get_past_analyses,
-    get_session, _now_ist,
+    save_daily_performance, get_daily_performance_history, get_trade_stats,
+    get_sector_pnl, get_session, _now_ist,
+    add_to_watchlist, remove_from_watchlist, get_watchlist, get_watchlist_alerts,
 )
 
 
@@ -143,3 +145,125 @@ class TestSaveAnalysis:
         assert len(analyses) == 2
         signals = {a["signal"] for a in analyses}
         assert signals == {"HOLD", "BUY"}
+
+
+class TestDailyPerformance:
+    def test_save_and_retrieve(self):
+        save_daily_performance(100000, 101000, 2, 1, 1, 0)
+        history = get_daily_performance_history(7)
+        assert len(history) == 1
+        assert history[0]["daily_pnl"] == 1000.0
+        assert history[0]["daily_pnl_percent"] == 1.0
+
+    def test_upsert_same_day(self):
+        save_daily_performance(100000, 101000, 1, 0, 0, 0)
+        save_daily_performance(100000, 102000, 2, 1, 1, 0)
+        history = get_daily_performance_history(7)
+        assert len(history) == 1
+        assert history[0]["daily_pnl"] == 2000.0
+
+
+class TestTradeStats:
+    def test_no_trades(self):
+        stats = get_trade_stats()
+        assert stats["total"] == 0
+
+    def test_stats_with_trades(self):
+        # Create and close some trades
+        t1 = save_trade("RELIANCE.NS", "BUY", 2500.0, 2425.0, 2650.0, 10)
+        t2 = save_trade("TCS.NS", "BUY", 3500.0, 3400.0, 3700.0, 5)
+        t3 = save_trade("INFY.NS", "BUY", 1500.0, 1450.0, 1600.0, 20)
+        update_trade(t1, 2600.0, "target_hit")  # +1000
+        update_trade(t2, 3400.0, "stop_loss")   # -500
+        update_trade(t3, 1550.0, "manual")       # +1000
+
+        stats = get_trade_stats()
+        assert stats["total"] == 3
+        assert stats["wins"] == 2
+        assert stats["losses"] == 1
+        assert stats["win_rate"] == 66.7
+        assert stats["total_pnl"] == 1500.0
+        assert stats["max_win_streak"] >= 1
+        assert stats["max_drawdown"] >= 0
+        assert stats["best_pnl"] == 1000.0
+        assert stats["worst_pnl"] == -500.0
+        assert stats["profit_factor"] > 0
+
+
+class TestSectorPnl:
+    def test_empty(self):
+        result = get_sector_pnl()
+        assert result == {}
+
+    def test_sector_grouping(self):
+        # RELIANCE.NS is in Energy sector, TCS.NS is in IT sector
+        t1 = save_trade("RELIANCE.NS", "BUY", 2500.0, 2425.0, 2650.0, 10)
+        t2 = save_trade("TCS.NS", "BUY", 3500.0, 3400.0, 3700.0, 5)
+        update_trade(t1, 2600.0, "target_hit")  # +1000 Energy
+        update_trade(t2, 3400.0, "stop_loss")   # -500 IT
+
+        result = get_sector_pnl()
+        assert "Energy" in result
+        assert "IT" in result
+        assert result["Energy"]["pnl"] == 1000.0
+        assert result["Energy"]["wins"] == 1
+        assert result["IT"]["pnl"] == -500.0
+        assert result["IT"]["wins"] == 0
+
+
+class TestWatchlist:
+    def test_add_to_watchlist(self):
+        wid = add_to_watchlist("RELIANCE.NS")
+        assert wid is not None
+        items = get_watchlist()
+        assert len(items) == 1
+        assert items[0]["ticker"] == "RELIANCE.NS"
+
+    def test_add_with_notes_and_alerts(self):
+        add_to_watchlist("TCS.NS", notes="Watching for breakout", alert_above=4000.0, alert_below=3500.0)
+        items = get_watchlist()
+        assert items[0]["notes"] == "Watching for breakout"
+        assert items[0]["alert_above"] == 4000.0
+        assert items[0]["alert_below"] == 3500.0
+
+    def test_duplicate_updates_instead(self):
+        add_to_watchlist("INFY.NS", notes="First note")
+        add_to_watchlist("INFY.NS", notes="Updated note")
+        items = get_watchlist()
+        assert len(items) == 1
+        assert items[0]["notes"] == "Updated note"
+
+    def test_remove_from_watchlist(self):
+        add_to_watchlist("RELIANCE.NS")
+        assert remove_from_watchlist("RELIANCE.NS") is True
+        assert len(get_watchlist()) == 0
+
+    def test_remove_nonexistent(self):
+        assert remove_from_watchlist("FAKE.NS") is False
+
+    def test_empty_watchlist(self):
+        assert get_watchlist() == []
+
+    def test_empty_ticker_rejected(self):
+        assert add_to_watchlist("") is None
+
+    def test_alerts_triggered(self):
+        add_to_watchlist("RELIANCE.NS", alert_above=2600.0, alert_below=2400.0)
+        add_to_watchlist("TCS.NS", alert_above=4000.0)
+
+        # Price above threshold
+        alerts = get_watchlist_alerts({"RELIANCE.NS": 2700.0, "TCS.NS": 3800.0})
+        assert len(alerts) == 1
+        assert alerts[0]["type"] == "ABOVE"
+        assert alerts[0]["ticker"] == "RELIANCE.NS"
+
+    def test_alerts_below(self):
+        add_to_watchlist("RELIANCE.NS", alert_below=2400.0)
+        alerts = get_watchlist_alerts({"RELIANCE.NS": 2300.0})
+        assert len(alerts) == 1
+        assert alerts[0]["type"] == "BELOW"
+
+    def test_no_alerts_when_in_range(self):
+        add_to_watchlist("RELIANCE.NS", alert_above=2600.0, alert_below=2400.0)
+        alerts = get_watchlist_alerts({"RELIANCE.NS": 2500.0})
+        assert len(alerts) == 0
